@@ -1,5 +1,5 @@
 {
-  "version": "2.58.3",
-  "build": 143,
-  "notes": "Después de «Cruzando canciones» la barra ya no se queda quieta: dice qué está revisando (playlists de carpeta, qué hay que mudar, repetidas) y cuántas lleva."
+  "version": "2.59.0",
+  "build": 144,
+  "notes": "Playlists repetidas: la de Spotify y su copia de Rekordbox o Deezer quedan en una sola (con todas sus canciones), en Rekordbox se juntan las repetidas y Organizar ya no crea otra con el mismo nombre."
 }

@@ -327,6 +327,7 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:12px}
         <button class="ghost ib" id="plReload" onclick="loadPlaylists()" title="Recargar la lista de playlists de Spotify (rápido, sin canciones)"></button></h4>
       <div style="padding:0 10px 6px"><input class="plq" id="plQ" placeholder="🔎 Buscar playlist o grupo…" autocomplete="off" oninput="GRP.q=this.value; paintPlNav()" onkeydown="if(event.key==='Escape'){this.value=''; GRP.q=''; paintPlNav();} if(event.key==='Enter'){ const a=document.querySelector('#plNav a[data-v]'); if(a) a.click(); }">
         <div style="display:flex;gap:5px"><select class="plsort" id="plSort" title="Ordenar tus playlists" onchange="setPlSort(this.value)"></select><button class="ghost" style="font-size:12px;padding:3px 8px;white-space:nowrap" onclick="show('plgroups')" title="Poner tus playlists en grupos para encontrarlas más fácil">🏷 Grupos</button></div></div>
+      <div id="twinBox" style="display:none;padding:0 10px 6px"></div>
       <div class="nav" id="plNav"></div>
       <div class="credit">BrainOrder by <b>@BRAINWASHERDJ</b><br>© @BRAINWASHERDJ · Todos los derechos reservados</div>
     </aside>
@@ -410,9 +411,50 @@ async function applyAnalysis(r){
   setAnalysis(r.analysis, r.rev);
 }
 function setAnalysis(analysis, rev){
+  clearTimeout(TW.t); TW.t = setTimeout(twinsLoad, 2500);
   const m = /^(pl|reorg):(\d+)$/.exec(S.view||''), id = m && S.analysis && S.analysis[+m[2]] ? S.analysis[+m[2]].id : null;
   S.analysis = analysis; if(rev !== undefined && rev !== null) S.rev = rev;
   if(id){ const i = analysis.findIndex(p=>p.id===id); S.view = i>=0 ? `${m[1]}:${i}` : 'missing'; if(m[1]==='reorg' && i>=0) RG.i = i; }
+}
+// ---- playlists repetidas (gemelas): la misma playlist de Spotify y su copia de Rekordbox/Deezer ----
+const TW = {t:null, d:null};
+async function twinsLoad(){
+  let r; try{ r = await api().twins_scan(); }catch(e){ return; }
+  if(!r || r.ok===false){ return; }
+  TW.d = r; const n = (r.pairs||[]).length + (r.rb||[]).length, b = $('twinBox'); if(!b) return;
+  if(!n){ b.style.display='none'; b.innerHTML=''; return; }
+  b.style.display='';
+  b.innerHTML = `<button class="ghost" style="width:100%;font-size:12px;padding:5px 8px;border-color:var(--org);color:var(--org)" onclick="twinsAsk()" title="La misma playlist está dos veces: júntalas en una">⧉ ${n} playlist${n>1?'s':''} repetida${n>1?'s':''} · Juntar</button>`;
+}
+function twinsAsk(){
+  const d = TW.d || {pairs:[], rb:[]}, P = d.pairs||[], R = d.rb||[];
+  const KIND = {rekordbox:'Rekordbox', deezer:'Deezer'};
+  const songs = P.reduce((a,p)=>a+(p.extra||0),0);
+  modal(`<h3>⧉ Playlists repetidas</h3>
+    <div class="art">Queda <b>una sola</b> por nombre: la de Spotify, con <b>todas</b> las canciones de las dos. En Rekordbox se usa la playlist original (la de tu subcarpeta) y la copia sobrante se quita. Nunca se borra música y antes se hace respaldo de Rekordbox.</div>
+    ${P.length?`<div style="font-weight:650;margin:12px 0 6px">En BrainOrder (${P.length})</div>
+    <div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px">
+      <table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left"><th style="padding:4px 8px">Playlist</th><th>Copia de</th><th class="mono">Spotify</th><th class="mono">Copia</th><th class="mono">Entran</th></tr>
+      ${P.map(p=>`<tr style="border-top:1px solid var(--line)"><td style="padding:4px 8px">${esc(p.name)}</td><td>${esc(KIND[p.kind]||p.kind)}</td><td class="mono">${p.keep_n}</td><td class="mono">${p.lose_n}</td><td class="mono" style="color:${p.extra?'var(--org)':'inherit'}">+${p.extra}</td></tr>`).join('')}
+      </table></div>
+    ${songs?`<div class="art" style="margin-top:6px">Entran <b>${songs}</b> canción(es) a tus playlists de Spotify (las que solo tenía la copia). Si Spotify está en pausa por la cuota, quedan en Pendientes y entran solas.</div>`:''}`:''}
+    ${R.length?`<div style="font-weight:650;margin:12px 0 6px">Solo en Rekordbox (${R.length})</div>
+    <div class="art">${R.map(g=>`${esc(g.name)} ×${g.count} <span class="mono">(${g.folders.map(esc).join(' · ')})</span>`).join('<br>')}</div>`:''}
+    ${d.rb_error?`<div class="art" style="color:var(--org);margin-top:6px">No pude leer Rekordbox: ${esc(d.rb_error)}</div>`:''}
+    <div class="art" style="margin-top:10px">Rekordbox tiene que estar cerrado.</div>
+    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" onclick="twinsGo()">Juntar todas</button></div>`);
+}
+async function twinsGo(){
+  closeModal(); toast('Juntando las playlists repetidas…');
+  const r = await api().twins_join();
+  if(!r.ok){ taskErr(r); return; }
+  await applyAnalysis(r); render(); loadHist();
+  const x = r.result || {}, rb = x.rekordbox, g = (rb && rb.groups) || [];
+  let msg = `✅ ${x.pairs.length} playlist(s) quedaron en una sola` + (x.spotify && x.spotify.songs ? ` · ${x.spotify.songs} canción(es) para Spotify${x.spotify.queued?' (en Pendientes)':''}` : '') + '.';
+  if(g.length) msg += `<br>Rekordbox: ${g.length} repetida(s) juntada(s) (respaldo ${esc(rb.backup||'')}).`;
+  if((x.errors||[]).length) msg += '<br><span style="color:var(--org)">' + x.errors.map(esc).join('<br>') + '</span>';
+  toast(msg, (x.errors||[]).length>0);
+  twinsLoad();
 }
 const plIdx = id => (S.analysis||[]).findIndex(p=>p.id===id);
 async function cancelTask(k){

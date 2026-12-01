@@ -301,6 +301,23 @@ def _pick(inside, name, prefer=None, loose_only=True):
     return sorted(hits)[0] if hits else None
 
 
+def _orphan_twin(inside, pl, base, pid_of, alive, taken, refs=None):
+    """Antes de crear una playlist nueva: ¿ya hay una con ese nombre (en cualquier subcarpeta tuya) que no es
+    de ninguna otra playlist viva de BrainOrder? Esa se usa (así no nace otra repetida, como pasaba con
+    «Pop» o «Merengue» cuando la foto no la tenía). -> id o None"""
+    key = twin_key(pl["name"])
+    refs = refs or {}
+    hits = []
+    for rid, v in inside.items():
+        if rid in taken or twin_key(v["name"]) != key:
+            continue
+        owner = refs.get(rid) or pid_of.get(rid) or (base.get(rid) or {}).get("pid")
+        if owner and owner != pl["id"] and owner in alive:
+            continue
+        hits.append(rid)
+    return sorted(hits)[0] if len(hits) == 1 else None
+
+
 def _twins(db, root, inside, pid_of):
     """Playlists repetidas por el error de antes (la movías a una subcarpeta y Organizar volvía a crear una
     suelta): SOLO cuando las dos son la MISMA playlist de BrainOrder (mismo id en la foto). Se queda la de tu
@@ -433,6 +450,9 @@ def sync(analysis, cfg, progress=None):
         baseline = {}
         place_at = cfg.get("_rb_place") or {}  # {pid: [subcarpetas]} con grupos como carpetas
         left_dirs = []
+        alive = set(cfg.get("_rb_alive") or ())
+        rb_refs = {str(k): v for k, v in (cfg.get("_rb_refs") or {}).items()}
+        taken = set()
         for i, pl in enumerate(analysis, 1):
             if progress:
                 progress(f"Rekordbox {i}/{len(analysis)}: {pl['name']}")
@@ -443,6 +463,12 @@ def sync(analysis, cfg, progress=None):
                     desired.append(r)
             # dentro de la carpeta, donde la hayas puesto (también en una subcarpeta tuya): no se crea otra
             hit = _pick(inside, pl["name"], base_ids.get(pl["id"]))
+            orphan = False
+            if not hit and alive:
+                hit = _orphan_twin(inside, pl, base_all, pid_of, alive, taken, rb_refs)
+                orphan = bool(hit)
+            if hit:
+                taken.add(str(hit))
             playlist = db.get_playlist(ID=hit) if hit else None
             created = playlist is None
             trail = place_at.get(pl["id"])
@@ -465,6 +491,8 @@ def sync(analysis, cfg, progress=None):
                 # Rekordbox manda: se conserva su orden y lo que hiciste ahí; solo entra lo nuevo de la
                 # plataforma (al final) y sale lo que la plataforma quitó desde la última vez
                 prev = (base_all.get(str(playlist.ID)) or {}).get("paths")
+                if orphan:  # ya estaba en Rekordbox sin ser de BrainOrder: lo que tiene se queda
+                    prev = []
                 plan = merge_plan(current, [r["source"] for r in desired], prev)
                 baseline[str(playlist.ID)] = {"pid": pl["id"], "name": pl["name"],
                                               "paths": [plataforma.native(x) for x in plan["final"]]}
@@ -721,6 +749,150 @@ def adopt(cfg, jobs, progress=None):
             pass
     log(f"Rekordbox: playlists llevadas a «{cfg.get('rekordbox_folder')}»: {out['moved']} movidas, "
         f"{out['merged']} juntadas, {out['deleted']} quitadas (respaldo {bk.name})")
+    return out
+
+
+def twin_key(name):
+    """Nombre para saber si dos playlists son la misma: sin mayúsculas, tildes ni espacios de más
+    («Acid Techno 2026» = «Acid techno 2026»). Los emojis cuentan («Tech House ☀️» es otra)."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(name or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return " ".join(s.casefold().split())
+
+
+def _twin_groups(rows, root_id):
+    """Playlists repetidas dentro de la carpeta de BrainOrder: {clave: [ids]} (solo las de 2 o más)."""
+    import rb_arbol
+    groups = {}
+    for rid, v in rb_arbol.playlists(rows, root_id).items():
+        groups.setdefault(twin_key(v["name"]), []).append(str(rid))
+    return {k: v for k, v in groups.items() if len(v) > 1}
+
+
+def _owner(rid, base, links, refs, alive):
+    """La playlist de BrainOrder (viva) a la que pertenece esa playlist de Rekordbox, o None."""
+    pid = refs.get(str(rid)) or (base.get(str(rid)) or {}).get("pid")
+    pid = links.get(pid, pid)
+    return pid if pid in alive else None
+
+
+def twins_preview(cfg, links=None, refs=None, alive=None):
+    """Solo lee: las repetidas que se juntarían. -> [{"name", "count", "folders"}]"""
+    import rb_arbol
+    import rb_cambios
+    con = connect_ro()
+    try:
+        rows = rb_arbol.sql_rows(con)
+    finally:
+        con.close()
+    rid, _n, _r = rb_arbol.locate(rows, [cfg.get("rekordbox_folder") or "BrainOrder"], list(rb_cambios.load_baseline()))
+    if not rid:
+        return []
+    inside = rb_arbol.playlists(rows, rid)
+    base = rb_cambios.load_baseline()
+    out = []
+    for ids in _twin_groups(rows, rid).values():
+        owners = {_owner(i, base, links or {}, refs or {}, alive or set()) for i in ids} - {None}
+        if len(owners) > 1:
+            continue  # dos playlists distintas de BrainOrder que se llaman igual: no se tocan
+        out.append({"name": inside[ids[0]]["name"], "count": len(ids),
+                    "folders": [" / ".join(inside[i]["folder"]) or "(raíz)" for i in ids]})
+    return out
+
+
+def join_twins(cfg, links=None, refs=None, alive=None, desired=None, progress=None):
+    """Junta las playlists repetidas (mismo nombre) dentro de la carpeta de BrainOrder en Rekordbox.
+    links: {pid que desaparece: pid que se queda} (gemelas de BrainOrder que se juntaron).
+    refs:  {id en Rekordbox: pid} (playlists originales de Rekordbox agregadas a BrainOrder).
+    alive: pids que existen en BrainOrder. desired: {pid: [rutas que su plataforma ya tiene]} (para la foto).
+    Se queda UNA por nombre: la original agregada a BrainOrder, si no la que está en la foto de una
+    playlist viva, si no la más vieja. Recibe las canciones que solo tenían las otras (al final, sin
+    repetir) y las otras se quitan. Si dos son de playlists DISTINTAS de BrainOrder, no se tocan.
+    También pasa a la que se queda la foto de las playlists que desaparecen (links).
+    Rekordbox cerrado y respaldo antes. -> {"groups": [{name, kept, removed, added}], "baseline", "drop", "backup"}"""
+    import rb_arbol
+    import rb_cambios
+    links, refs, alive = dict(links or {}), {str(k): v for k, v in (refs or {}).items()}, set(alive or ())
+    try:
+        from pyrekordbox import MasterDatabase as Rekordbox6Database
+    except ImportError:
+        from pyrekordbox import Rekordbox6Database
+    if rekordbox_running():
+        raise RekordboxError("Rekordbox está abierto. Ciérralo para juntar las playlists repetidas.")
+    base = rb_cambios.load_baseline()
+    bk = backup()
+    db = Rekordbox6Database(path=RB_DIR / "master.db")
+    out = {"groups": [], "baseline": {}, "drop": [], "backup": bk.name}
+    try:
+        root, inside, _m = _our_tree(db, cfg, create=False)
+        if root is None:
+            return out
+        rows = rb_arbol.db_rows(db)
+        groups = _twin_groups(rows, root.ID)
+        for n, ids in enumerate(groups.values(), 1):
+            pls = [p for p in (db.get_playlist(ID=i) for i in ids) if p is not None]
+            if len(pls) < 2:
+                continue
+            owner = {str(p.ID): _owner(p.ID, base, links, refs, alive) for p in pls}
+            if len(set(owner.values()) - {None}) > 1:
+                continue
+
+            def rank(p):
+                rid = str(p.ID)
+                return (0 if rid in refs and owner[rid] else 1 if owner[rid] else 2,
+                        str(getattr(p, "created_at", "") or ""), rid)
+            pls.sort(key=rank)
+            keep, rest = pls[0], pls[1:]
+            if progress:
+                progress(f"Juntando repetidas en Rekordbox {n}/{len(groups)}: {keep.Name}")
+            have = {str(s.ContentID) for s in keep.Songs}
+            added = 0
+            for p in rest:
+                for s in sorted(p.Songs, key=lambda s: s.TrackNo or 0):
+                    if s.Content is not None and str(s.ContentID) not in have:
+                        db.add_to_playlist(keep, s.Content)
+                        have.add(str(s.ContentID))
+                        added += 1
+                db.delete_playlist(p)
+                out["drop"].append(str(p.ID))
+            pid = next((v for v in owner.values() if v), None)
+            if pid:
+                # la foto = lo que la plataforma ya tiene; lo demás cuenta como agregado por ti en Rekordbox (se
+                # queda aunque la plataforma aún no lo tenga)
+                have_k = {_k(x) for x in (desired or {}).get(pid) or []}
+                songs = sorted(keep.Songs, key=lambda s: s.TrackNo or 0)
+                out["baseline"][str(keep.ID)] = {
+                    "pid": pid, "name": keep.Name,
+                    "paths": [plataforma.native(s.Content.FolderPath) for s in songs
+                              if s.Content and s.Content.FolderPath and _k(s.Content.FolderPath) in have_k]}
+            out["groups"].append({"name": keep.Name, "kept": " / ".join(inside.get(str(keep.ID), {}).get("folder") or []),
+                                  "removed": len(rest), "added": added})
+        # la foto de una playlist que desaparece (se juntó en otra) pasa a la que se queda
+        for rid, b in base.items():
+            if rid in out["drop"] or rid in out["baseline"]:
+                continue
+            if (b or {}).get("pid") in links:
+                to = links[b["pid"]]
+                have_k = {_k(x) for x in (desired or {}).get(to) or []}
+                out["baseline"][rid] = {**b, "pid": to, "paths": [x for x in b.get("paths") or [] if _k(x) in have_k]}
+        db.commit()
+    except RekordboxError:
+        db.rollback()
+        raise
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        log(f"Error juntando repetidas en Rekordbox: {e!r}")
+        raise RekordboxError(f"No pude juntar las repetidas en Rekordbox (no se guardó nada): {e}")
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    log(f"Rekordbox: repetidas juntadas: {out['groups']} (respaldo {bk.name})")
     return out
 
 

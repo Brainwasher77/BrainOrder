@@ -1475,8 +1475,9 @@ class Api:
                             config.log(f"Rekordbox manda (antes de Organizar): {e!r}")
                         # no pisar playlists con cambios tuyos en Rekordbox que aún no decidiste
                         pend = self._rb_pending_pids()
+                        alive, refs = self._rb_link_maps()
                         cfg_k = {**self._cfg, "_rb_pending": pend, "_rb_base": rb_cambios.load_baseline(),
-                                 "_rb_place": self._rb_place_map()}
+                                 "_rb_place": self._rb_place_map(), "_rb_alive": alive, "_rb_refs": refs}
                         if auto:  # el análisis cambió con lo que pasaste
                             analysis = self._analysis() or analysis
                             target = [p for p in analysis if p["id"] == pid] if pid else analysis
@@ -3869,6 +3870,182 @@ class Api:
             idx = next((i for i, a in enumerate(analysis) if a["id"] == dst_pid), None)
             return {"analysis": analysis, "result": res, "pid": dst_pid, "index": idx}
         return self._task(run, f"pledit:{src_pid}", "Fusionar playlists")
+
+    # ---- playlists repetidas (gemelas) ----------------------------------------------------------------
+    # Pedido de Frank (1 dic 2026): la misma playlist estaba dos veces en BrainOrder (la de Spotify y la copia
+    # que agregó de Rekordbox o Deezer, con el mismo nombre) y por eso Organizar creaba otra en Rekordbox.
+    # Eligió: queda UNA, la de Spotify, con TODAS las canciones de las dos, usando la playlist original de
+    # Rekordbox; y en Rekordbox las repetidas de nombre se juntan en una sumando sus canciones.
+
+    @staticmethod
+    def _song_key(r):
+        t = re.sub(r"\s*[\(\[].*?[\)\]]", "", r.get("name") or "")
+        t = re.sub(r"\s+-\s+.*$", "", t)
+        return (rekordbox_sync.twin_key((r.get("artists") or [""])[0]), rekordbox_sync.twin_key(t))
+
+    def _twin_pairs(self, analysis=None):
+        """Gemelas en BrainOrder: mismo nombre, una es tu playlist de Spotify y la otra la copia que agregaste
+        desde Rekordbox (o una de Deezer). -> [{"keep", "lose", "name", "kind", "extra", "lose_name"}]"""
+        from fuentes import carpetas as FC
+        analysis = analysis if analysis is not None else (self._analysis() or [])
+        ents = {FC.entry_pid(e): e for e in FC.entries(self._cfg)}
+        groups = {}
+        for p in analysis:
+            if p["id"] != "liked" and not p.get("pending"):
+                groups.setdefault(rekordbox_sync.twin_key(p["name"]), []).append(p)
+        out = []
+        for ps in groups.values():
+            if len(ps) < 2:
+                continue
+            ks = [p for p in ps if (p.get("source") or fuentes.source_of(p["id"])) == "spotify" and not self._is_foreign(p["id"])]
+            if len(ks) != 1:
+                continue  # sin una sola de Spotify tuya no hay cuál dejar sin preguntar
+            k = ks[0]
+            ids = {r.get("id") for r in k["tracks"]}
+            srcs = {r.get("source") for r in k["tracks"]} - {None, ""}
+            isrc = {r.get("isrc") for r in k["tracks"]} - {None, ""}
+            names = {self._song_key(r) for r in k["tracks"]}
+            for p in ps:
+                src = p.get("source") or fuentes.source_of(p["id"])
+                e = ents.get(p["id"])
+                if src == "carpetas" and e and e.get("program") == "rekordbox" and e.get("ref"):
+                    kind = "rekordbox"
+                elif src == "deezer":
+                    kind = "deezer"
+                else:
+                    continue
+                extra = [r for r in p["tracks"] if not (r.get("id") in ids or r.get("source") in srcs or
+                                                        (r.get("isrc") and r["isrc"] in isrc) or self._song_key(r) in names)]
+                out.append({"keep": k["id"], "lose": p["id"], "name": k["name"], "lose_name": p["name"], "kind": kind,
+                            "extra": len(extra), "keep_n": len(k["tracks"]), "lose_n": len(p["tracks"]),
+                            "_extra": extra})
+        return out
+
+    def _rb_link_maps(self):
+        """Para no repetir playlists en Rekordbox: las playlists vivas de BrainOrder y las originales de
+        Rekordbox que agregaste ({id en Rekordbox: pid})."""
+        from fuentes import carpetas as FC
+        alive = {p["id"] for p in self._analysis() or []}
+        refs = {str(e["ref"]): FC.entry_pid(e) for e in FC.entries(self._cfg)
+                if e.get("program") == "rekordbox" and e.get("ref")}
+        return alive, refs
+
+    def twins_scan(self):
+        """Solo mira: gemelas en BrainOrder y repetidas en Rekordbox. -> {"pairs", "rb", "rb_error"}"""
+        pairs = [{k: v for k, v in p.items() if not k.startswith("_")} for p in self._twin_pairs()]
+        out = {"pairs": pairs, "rb": [], "rb_error": None}
+        if destinos.DESTINATIONS["rekordbox"].available(self._cfg):
+            try:
+                alive, refs = self._rb_link_maps()
+                out["rb"] = rekordbox_sync.twins_preview(self._cfg, {p["lose"]: p["keep"] for p in pairs}, refs, alive)
+            except Exception as e:
+                out["rb_error"] = str(e)
+        return out
+
+    def twins_join(self):
+        """Junta todas las gemelas (ver _twin_pairs) y las repetidas de Rekordbox. Nunca se borra música."""
+        def run():
+            from fuentes import carpetas as FC
+            import carpetas_nuevas as CN
+            import cola_spotify
+            import rb_cambios
+            analysis = self._analysis() or []
+            pairs = self._twin_pairs(analysis)
+            rb_on = destinos.DESTINATIONS["rekordbox"].available(self._cfg)
+            if rb_on and rekordbox_sync.rekordbox_running():
+                raise unificar.UnifyError("Rekordbox está abierto. Ciérralo para juntar las repetidas (también allá).")
+            if any(p["extra"] for p in pairs):
+                self._spotify_ready()
+            by_id = {p["id"]: p for p in analysis}
+            res = {"pairs": [], "spotify": {"ok": 0, "queued": 0, "songs": 0}, "rekordbox": None, "errors": []}
+            groups = dict(self._cfg.get("pl_groups") or {})
+            tree = dict(self._cfg.get("rb_tree") or {})
+            ents = {FC.entry_pid(e): e for e in FC.entries(self._cfg)}
+            links = {}
+            self._set_stage(0, 50)
+            for i, pr in enumerate(pairs, 1):
+                K, L = by_id[pr["keep"]], by_id[pr["lose"]]
+                self._progress(f"Juntando «{K['name']}» {i}/{len(pairs)}…")
+                # 1) lo que solo tenía la copia entra a la de Spotify
+                if pr["_extra"]:
+                    job = {"kind": "merge_add", "pid": K["id"], "name": K["name"], "uris": [], "paths": [],
+                           "queries": [], "local_tracks": []}
+                    for r in pr["_extra"]:
+                        if self._SP_ID.fullmatch(r.get("id") or ""):
+                            job["uris"].append("spotify:track:" + r["id"])
+                        elif r.get("source"):
+                            job["paths"].append(r["source"])
+                        else:
+                            job["queries"].append({"artist": (r.get("artists") or [""])[0], "title": r.get("name") or "",
+                                                   "isrc": r.get("isrc") or ""})
+                    try:
+                        st = self._spotify_do(job)
+                        res["spotify"]["queued" if st.get("state") == "queued" else "ok"] += 1
+                        res["spotify"]["songs"] += len(pr["_extra"])
+                    except Exception as e:
+                        res["errors"].append(f"«{K['name']}» en Spotify: {e}")
+                        continue  # sin Spotify no se suelta la copia (no se pierde nada)
+                # 2) la de Spotify queda donde tenías la copia (su grupo / subcarpeta de Rekordbox)
+                if pr["kind"] == "rekordbox" or not grupos.norm(groups.get(K["id"], "")):
+                    if groups.get(L["id"]):
+                        groups[K["id"]] = groups[L["id"]]
+                    if tree.get(L["id"]):
+                        tree[K["id"]] = tree[L["id"]]
+                groups.pop(L["id"], None)
+                tree.pop(L["id"], None)
+                # 3) la copia sale de BrainOrder (la original de Rekordbox NO se borra: pasa a ser la de K)
+                e = ents.get(L["id"])
+                if e:
+                    keyf = (lambda x: (x.get("path"), x.get("program"), str(x.get("ref"))))
+                    self._cfg["folder_playlists"] = [x for x in self._cfg.get("folder_playlists") or [] if keyf(x) != keyf(e)]
+                    if e.get("program") and e.get("ref"):
+                        CN.dj_mark(e["program"], e["ref"], done=True)
+                    FC.forget(L["id"], FC.members(L["id"]))
+                else:
+                    self._cfg["deleted_playlists"] = sorted(set(self._cfg.get("deleted_playlists") or []) | {L["id"]})
+                for j in cola_spotify.load():
+                    if j.get("local_pid") == L["id"] or (j.get("pid") == L["id"] and j.get("kind") != "delete"):
+                        cola_spotify.remove(j["id"])
+                po = self._cfg.get("playlist_origin") or {}
+                po.pop(L["id"], None)
+                if po.get(K["id"]) == "rekordbox":
+                    po.pop(K["id"], None)  # ahora es tu playlist de Spotify con su playlist en Rekordbox
+                self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x not in (L["id"], K["id"])]
+                rules = dict(self._cfg.get("rules") or {})
+                if rules.get("playlist_order"):
+                    order = [K["id"] if x == L["id"] else x for x in rules["playlist_order"]]
+                    rules["playlist_order"] = list(dict.fromkeys(order))
+                    self._cfg["rules"] = rules
+                self._cfg["stats_hidden"] = [x for x in self._cfg.get("stats_hidden") or [] if x != L["id"]]
+                (self._cfg.get("playlist_names") or {}).pop(L["id"], None)
+                self._cfg["grp_moves"] = {k: v for k, v in (self._cfg.get("grp_moves") or {}).items() if k != L["id"]}
+                links[L["id"]] = K["id"]
+                res["pairs"].append({"name": K["name"], "kind": pr["kind"], "added": len(pr["_extra"])})
+            self._cfg["pl_groups"] = groups
+            self._cfg["rb_tree"] = tree
+            config.save(self._cfg)
+            gone = set(links)
+            self._update_sp(lambda d: d.update(playlists=[x for x in d["playlists"] if x["id"] not in gone]))
+            # 4) Rekordbox: una sola por nombre (la original), con todas las canciones
+            if rb_on:
+                self._set_stage(50, 85)
+                alive = {p["id"] for p in analysis} - gone
+                refs = {str(e["ref"]): links.get(FC.entry_pid(e), FC.entry_pid(e)) for e in ents.values()
+                        if e.get("program") == "rekordbox" and e.get("ref")}
+                desired = {p["id"]: [r["source"] for r in p["tracks"] if r.get("source") and r.get("status") in ("ok", "elsewhere")]
+                           for p in analysis if p["id"] in alive}
+                try:
+                    rb = rekordbox_sync.join_twins(self._cfg, links, refs, alive, desired, self._progress)
+                    rb_cambios.drop_ids(rb.pop("drop", None))
+                    rb_cambios.merge_baseline(rb.pop("baseline", None))
+                    res["rekordbox"] = rb
+                except rekordbox_sync.RekordboxError as e:
+                    res["errors"].append(str(e))
+            self._set_stage(85, 100)
+            analysis = self._build_analysis(light=True)
+            config.log(f"Juntar repetidas: {res}")
+            return {"analysis": analysis, "result": res}
+        return self._task(run, "twins", "Juntar playlists repetidas", files=True)
 
     def playlist_common(self, keep_pid, lose_pid, pairs):
         """Una sola playlist se queda con las comunes (ver playlist_common_multi)."""
@@ -6429,7 +6606,9 @@ class Api:
                     errors.append("Rekordbox está abierto: ciérralo y dale Organizar para devolver esas playlists a como están en la plataforma.")
                 else:
                     target = [p for p in analysis if p["id"] in revert]
-                    st = rekordbox_sync.sync(target, {**self._cfg, "rb_keep": []}, self._progress)
+                    alive, refs = self._rb_link_maps()
+                    st = rekordbox_sync.sync(target, {**self._cfg, "rb_keep": [], "_rb_alive": alive, "_rb_refs": refs},
+                                             self._progress)
                     rb_cambios.merge_baseline(st.pop("baseline", None))
                     done.append(f"{len(target)} playlist(s) devuelta(s) en Rekordbox a como están en la plataforma")
             # traer de Spotify lo que cambió para que BrainOrder quede al día
