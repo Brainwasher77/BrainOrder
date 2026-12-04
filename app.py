@@ -54,7 +54,7 @@ def _ticker(progress, label, total, every=0.7):
 import unificar  # noqa: E402
 import sugerencias  # noqa: E402
 import actualizador  # noqa: E402
-from spotify_api import Spotify, SpotifyError, SpotifyPaused, SpotifyNetError  # noqa: E402
+from spotify_api import Spotify, SpotifyError, SpotifyPaused, SpotifyNetError, SpotifyGone  # noqa: E402
 import spotify_api  # noqa: E402
 
 CACHE_SPOTIFY = config.SUPPORT_DIR / "spotify_cache.json"
@@ -2938,6 +2938,12 @@ class Api:
                     Q.update(job["id"], error=str(e))
                     stopped = str(e)
                     break
+                except SpotifyGone as e:
+                    # la playlist ya no existe en Spotify (la borraste allá): el pendiente no tiene a dónde ir
+                    gone = self._forget_gone(getattr(e, "pid", None) or job.get("pid"))
+                    Q.remove(job["id"])
+                    failed.append({"name": job.get("name"), "error": f"«{job.get('name')}» ya no existe en Spotify"
+                                   + (" (desvinculada)" if gone else "")})
                 except Exception as e:  # cualquier error: se anota en ESE pendiente y se sigue con los demás
                     if not isinstance(e, SpotifyError):
                         config.log(f"pendiente de Spotify «{job.get('name')}»: {traceback.format_exc()}")
@@ -3933,11 +3939,12 @@ class Api:
     def twins_scan(self):
         """Solo mira: gemelas en BrainOrder y repetidas en Rekordbox. -> {"pairs", "rb", "rb_error"}"""
         pairs = [{k: v for k, v in p.items() if not k.startswith("_")} for p in self._twin_pairs()]
-        out = {"pairs": pairs, "rb": [], "rb_error": None}
+        out = {"pairs": pairs, "rb": [], "songs": [], "rb_error": None}
         if destinos.DESTINATIONS["rekordbox"].available(self._cfg):
             try:
                 alive, refs = self._rb_link_maps()
                 out["rb"] = rekordbox_sync.twins_preview(self._cfg, {p["lose"]: p["keep"] for p in pairs}, refs, alive)
+                out["songs"] = rekordbox_sync.dupes_preview(self._cfg)
             except Exception as e:
                 out["rb_error"] = str(e)
         return out
@@ -3957,7 +3964,7 @@ class Api:
             if any(p["extra"] for p in pairs):
                 self._spotify_ready()
             by_id = {p["id"]: p for p in analysis}
-            res = {"pairs": [], "spotify": {"ok": 0, "queued": 0, "songs": 0}, "rekordbox": None, "errors": []}
+            res = {"pairs": [], "spotify": {"ok": 0, "queued": 0, "songs": 0}, "rekordbox": None, "songs": None, "errors": []}
             groups = dict(self._cfg.get("pl_groups") or {})
             tree = dict(self._cfg.get("rb_tree") or {})
             ents = {FC.entry_pid(e): e for e in FC.entries(self._cfg)}
@@ -4039,6 +4046,8 @@ class Api:
                     rb_cambios.drop_ids(rb.pop("drop", None))
                     rb_cambios.merge_baseline(rb.pop("baseline", None))
                     res["rekordbox"] = rb
+                    # y las canciones repetidas DENTRO de cada playlist (misma pista o la misma canción en otro archivo)
+                    res["songs"] = rekordbox_sync.remove_dupes(self._cfg, self._progress)
                 except rekordbox_sync.RekordboxError as e:
                     res["errors"].append(str(e))
             self._set_stage(85, 100)
@@ -4720,6 +4729,40 @@ class Api:
         return None
 
     # ---------- carpetas vinculadas a una playlist de Spotify ----------
+    def _forget_gone(self, pid):
+        """Una playlist de Spotify que ya no existe (404, la borraste allá): las carpetas vinculadas a ella se
+        desvinculan (la carpeta y su música se quedan como playlist de carpeta) y sale de la cola. -> nombres"""
+        if not pid:
+            return []
+        import cola_spotify
+        links = dict(self._cfg.get("spotify_links") or {})
+        gone = [ln.get("name") or ln.get("path") for ln in links.values() if ln.get("pid") == pid]
+        if gone:
+            self._cfg["spotify_links"] = {k: v for k, v in links.items() if v.get("pid") != pid}
+        alive = {p["id"] for p in self._analysis() or []}
+        if pid not in alive:  # restos de la playlist borrada (grupo, carpeta, orden)
+            for key in ("pl_groups", "pl_dirs", "rb_tree"):
+                if pid in (self._cfg.get(key) or {}):
+                    self._cfg[key] = {k: v for k, v in self._cfg[key].items() if k != pid}
+            rules = dict(self._cfg.get("rules") or {})
+            if pid in (rules.get("playlist_order") or []):
+                rules["playlist_order"] = [x for x in rules["playlist_order"] if x != pid]
+                self._cfg["rules"] = rules
+        for j in cola_spotify.load():
+            if j.get("pid") == pid and j.get("kind") in ("add", "merge_add", "remove", "reorder", "replace", "remove_nth", "rename"):
+                cola_spotify.remove(j["id"])
+        config.save(self._cfg)
+        config.log(f"Spotify: la playlist {pid} ya no existe (404); desvinculadas: {gone}")
+        return gone
+
+    def _dead_links(self):
+        """Carpetas vinculadas a una playlist de Spotify que ya no está entre tus playlists. Solo se cuenta
+        como muerta si Spotify respondió (la lista de tus playlists está al día)."""
+        sp_ids = {p["id"] for p in (self._load_sp() or {}).get("playlists") or []}
+        if not sp_ids:
+            return []
+        return [ln["pid"] for ln in (self._cfg.get("spotify_links") or {}).values() if ln.get("pid") not in sp_ids]
+
     def _link_folder(self, folder, pid, name, files):
         import carpetas_nuevas as CN
         links = dict(self._cfg.get("spotify_links") or {})
@@ -4735,8 +4778,11 @@ class Api:
         if seen is None:
             seen = self._link_seen = {}
         ready = []
+        dead = set(self._dead_links())
+        for pid in dead:  # la borraste en Spotify: se desvincula (la carpeta sigue) para no dar «Error 404»
+            self._forget_gone(pid)
         for k, ln in (self._cfg.get("spotify_links") or {}).items():
-            if not os.path.isdir(ln["path"]):
+            if not os.path.isdir(ln["path"]) or ln.get("pid") in dead:
                 continue
             files = FC.audio_files(ln["path"])
             # las que ya son de esa playlist (por ejemplo las que Organizar acaba de traer) no cuentan
@@ -4778,6 +4824,12 @@ class Api:
                         raise SpotifyPaused("pausa")
                     r = self._link_add_now(ln["path"], new, self._progress)  # a la MISMA playlist: nunca otra
                     out["added"], out["unresolved"] = r["added"], r["unresolved"]
+                except SpotifyGone:
+                    self._forget_gone(ln["pid"])
+                    raise unificar.UnifyError(
+                        f"La playlist «{ln['name']}» ya no existe en Spotify (la borraste allá), así que desvinculé "
+                        "la carpeta: sigue en BrainOrder como playlist de carpeta y su música no se toca. Si la "
+                        "quieres otra vez en Spotify, usa «Importar a Spotify» en esa playlist.")
                 except SpotifyPaused:
                     import cola_spotify  # Spotify en pausa: se agregan solas en cuanto se pueda
                     cola_spotify.add({"kind": "add", "name": ln["name"], "path": ln["path"], "pid": ln["pid"], "files": new})

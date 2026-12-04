@@ -32,6 +32,16 @@ class SpotifyError(Exception):
     pass
 
 
+class SpotifyGone(SpotifyError):
+    """404 en una playlist: ya no existe en Spotify (la borraste allá o dejaste de seguirla)."""
+
+
+def _gone_id(url):
+    import re as _re
+    m = _re.search(r"/playlists/([A-Za-z0-9]{22})", url or "")
+    return m.group(1) if m else None
+
+
 class SpotifyNetError(SpotifyError):
     """Se cortó la conexión con Spotify (no es culpa del pendiente: se reintenta sin contar como intento)."""
 
@@ -386,6 +396,10 @@ class Spotify:
             detail = _body(e)
             if e.code == 403 and _forbidden(detail):
                 raise SpotifyError(_forbidden(detail))
+            if e.code == 404 and _gone_id(url):
+                err = SpotifyGone(f"Esa playlist ya no existe en Spotify (Error 404 en {url.split('?')[0]})")
+                err.pid = _gone_id(url)
+                raise err
             raise SpotifyError(f"Error {e.code} en {url.split('?')[0]}: {detail[:200]}")
         except _NET_ERRORS as e:  # se cortó leyendo la respuesta (timeout, conexión reiniciada)
             if _retry:
@@ -493,6 +507,10 @@ class Spotify:
             if e.code == 403:
                 raise SpotifyError("Spotify no dejó modificar (403). Reconecta Spotify para dar permiso de edición; "
                                    f"si sigue, tu app de desarrollador no tiene permiso de escritura. Detalle: {detail}")
+            if e.code == 404 and _gone_id(url):
+                err = SpotifyGone(f"Esa playlist ya no existe en Spotify (Error 404 en {method} {url.split('?')[0]})")
+                err.pid = _gone_id(url)
+                raise err
             raise SpotifyError(f"Error {e.code} en {method} {url.split('?')[0]}: {detail}")
         except _NET_ERRORS as e:
             raise SpotifyNetError(f"Se cortó la conexión con Spotify ({e.__class__.__name__}). Se reintenta después.")

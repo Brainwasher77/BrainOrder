@@ -499,15 +499,21 @@ def sync(analysis, cfg, progress=None):
                 if not plan["remove"] and not plan["add"]:
                     continue
                 gone = set(plan["remove"])
+                have = set()
                 for song in songs:
                     if song.Content and _k(song.Content.FolderPath) in gone:
                         db.remove_from_playlist(playlist, song)
+                    elif song.Content is not None:
+                        have.add(str(song.Content.ID))
                 by_key = {_k(r["source"]): r for r in desired}
                 for key in plan["add"]:
                     r = by_key[key]
                     content = _content_for(db, r, artist_id, stats)
-                    if content is not None:
+                    # nunca dos veces la misma pista (dos rutas que Rekordbox resuelve al mismo archivo, o dos
+                    # canciones de la plataforma que caen en el mismo archivo): así nació «Champeta» con 17 repetidas
+                    if content is not None and str(content.ID) not in have:
                         db.add_to_playlist(playlist, content)
+                        have.add(str(content.ID))
                 stats["playlists_updated"] += 1
                 stats["kept_order"] = stats.get("kept_order", 0) + 1
                 continue
@@ -516,10 +522,12 @@ def sync(analysis, cfg, progress=None):
                 continue
             for song in list(playlist.Songs):
                 db.remove_from_playlist(playlist, song)
+            have = set()
             for r in desired:
                 content = _content_for(db, r, artist_id, stats)
-                if content is not None:
+                if content is not None and str(content.ID) not in have:
                     db.add_to_playlist(playlist, content)
+                    have.add(str(content.ID))
             stats["playlists_updated"] += 1
         if left_dirs:
             stats["folders_removed"] = _drop_empty(db, root, left_dirs)
@@ -798,6 +806,136 @@ def twins_preview(cfg, links=None, refs=None, alive=None):
             continue  # dos playlists distintas de BrainOrder que se llaman igual: no se tocan
         out.append({"name": inside[ids[0]]["name"], "count": len(ids),
                     "folders": [" / ".join(inside[i]["folder"]) or "(raíz)" for i in ids]})
+    return out
+
+
+def _song_name_key(artist, title):
+    import re as _re
+    import unicodedata as _u
+
+    def n(s):
+        s = _u.normalize("NFKD", str(s or ""))
+        s = "".join(ch for ch in s if not _u.combining(ch)).casefold()
+        return _re.sub(r"[^0-9a-z]+", "", s)
+    return (n(artist), n(title))
+
+
+def dupe_plan(entries, tol=2):
+    """Repetidas DENTRO de una playlist. entries: [(id de la fila, ContentID, artista, título, duración s)] en su
+    orden. Se queda la primera; sale toda fila que repite la MISMA pista, o la misma canción en otro archivo
+    (mismo artista y título, duración ±tol s: la misma grabación; un remix o una versión de otra duración
+    no cuenta). -> [(id de la fila, motivo «same»|«copy», id de la fila que se queda)]"""
+    first_cid, first_name, out = {}, {}, []
+    for sid, cid, artist, title, length in entries:
+        cid = str(cid)
+        if cid in first_cid:
+            out.append((sid, "same", first_cid[cid]))
+            continue
+        first_cid[cid] = sid
+        key = _song_name_key(artist, title)
+        if not key[1]:
+            continue
+        hit = next((s for s, ln in first_name.get(key, []) if abs((ln or 0) - (length or 0)) <= tol), None)
+        if hit is not None:
+            out.append((sid, "copy", hit))
+            continue
+        first_name.setdefault(key, []).append((sid, length or 0))
+    return out
+
+
+_DUPE_SQL = ("SELECT s.ID, s.PlaylistID, s.ContentID, COALESCE(a.Name, ''), COALESCE(c.Title, ''), "
+             "COALESCE(c.Length, 0), c.FolderPath FROM djmdSongPlaylist s "
+             "JOIN djmdContent c ON c.ID = s.ContentID LEFT JOIN djmdArtist a ON a.ID = c.ArtistID "
+             "WHERE COALESCE(s.rb_local_deleted, 0) = 0 ORDER BY s.PlaylistID, s.TrackNo")
+
+
+def dupes_preview(cfg):
+    """Solo lee: canciones repetidas dentro de tus playlists de la carpeta de BrainOrder.
+    -> [{"name", "folder", "same", "copy", "examples"}]"""
+    import rb_arbol
+    import rb_cambios
+    con = connect_ro()
+    try:
+        rows = rb_arbol.sql_rows(con)
+        rid, _n, _r = rb_arbol.locate(rows, [cfg.get("rekordbox_folder") or "BrainOrder"], list(rb_cambios.load_baseline()))
+        if not rid:
+            return []
+        inside = rb_arbol.playlists(rows, rid)
+        per = {}
+        for sid, pid, cid, artist, title, length, _fp in con.execute(_DUPE_SQL):
+            if str(pid) in inside:
+                per.setdefault(str(pid), []).append((sid, cid, artist, title, length))
+    finally:
+        con.close()
+    out = []
+    for pid, entries in per.items():
+        plan = dupe_plan(entries)
+        if plan:
+            names = {e[0]: f"{e[2]} - {e[3]}".strip(" -") for e in entries}
+            out.append({"name": inside[pid]["name"], "folder": " / ".join(inside[pid]["folder"]),
+                        "same": sum(1 for p in plan if p[1] == "same"), "copy": sum(1 for p in plan if p[1] == "copy"),
+                        "examples": list(dict.fromkeys(names[p[0]] for p in plan))[:4]})
+    return sorted(out, key=lambda x: -(x["same"] + x["copy"]))
+
+
+def remove_dupes(cfg, progress=None):
+    """Quita las repetidas dentro de cada playlist de tu carpeta de BrainOrder (ver dupe_plan): se queda la
+    primera y su lugar. Solo sale la FILA de la playlist: la pista sigue en la colección y el archivo no se toca.
+    Rekordbox cerrado y respaldo antes. -> {"playlists": [{name, removed}], "removed", "backup"}"""
+    import rb_arbol
+    if rekordbox_running():
+        raise RekordboxError("Rekordbox está abierto. Ciérralo para quitar las repetidas.")
+    try:
+        from pyrekordbox import MasterDatabase as Rekordbox6Database
+    except ImportError:
+        from pyrekordbox import Rekordbox6Database
+    bk = backup()
+    db = Rekordbox6Database(path=RB_DIR / "master.db")
+    out = {"playlists": [], "removed": 0, "backup": bk.name}
+    try:
+        root, inside, _m = _our_tree(db, cfg, create=False)
+        if root is None:
+            return out
+        ids = list(rb_arbol.playlists(rb_arbol.db_rows(db), root.ID))
+        for n, pid in enumerate(ids, 1):
+            p = db.get_playlist(ID=pid)
+            if p is None:
+                continue
+            songs = sorted(p.Songs, key=lambda s: s.TrackNo or 0)
+            entries = []
+            for s in songs:
+                c = s.Content
+                artist = getattr(getattr(c, "Artist", None), "Name", "") if c is not None else ""
+                entries.append((s.ID, s.ContentID, artist or "", getattr(c, "Title", "") or "",
+                                getattr(c, "Length", 0) or 0))
+            plan = dupe_plan(entries)
+            if not plan:
+                continue
+            if progress:
+                progress(f"Quitando repetidas en Rekordbox {n}/{len(ids)}: {p.Name}")
+            drop = {sid for sid, _why, _keep in plan}
+            for s in songs:
+                if s.ID in drop:
+                    db.remove_from_playlist(p, s)
+            out["playlists"].append({"name": p.Name, "removed": len(drop)})
+            out["removed"] += len(drop)
+        db.commit()
+    except RekordboxError:
+        db.rollback()
+        raise
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        log(f"Error quitando repetidas en Rekordbox: {e!r}")
+        raise RekordboxError(f"No pude quitar las repetidas en Rekordbox (no se guardó nada): {e}")
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+    log(f"Rekordbox: repetidas dentro de playlists quitadas: {out['playlists']} (respaldo {bk.name})")
     return out
 
 

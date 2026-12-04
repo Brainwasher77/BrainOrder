@@ -1,5 +1,5 @@
 {
-  "version": "2.59.0",
-  "build": 144,
-  "notes": "Playlists repetidas: la de Spotify y su copia de Rekordbox o Deezer quedan en una sola (con todas sus canciones), en Rekordbox se juntan las repetidas y Organizar ya no crea otra con el mismo nombre."
+  "version": "2.59.1",
+  "build": 145,
+  "notes": "Canciones repetidas dentro de las playlists de Rekordbox: se quitan con un botón y Organizar ya no mete dos veces la misma pista. Una playlist borrada en Spotify ya no da «Error 404»: la carpeta se desvincula."
 }

@@ -220,6 +220,7 @@ RUNS = []
 RS.join_twins = lambda cfg, links, refs, alive, desired, progress=None: RUNS.append((links, refs, alive, desired)) or \
     {"groups": [], "baseline": {"100": {"pid": "K1aaaaaaaaaaaaaaaaaaaa", "paths": []}}, "drop": ["102"], "backup": "b"}
 app.destinos.DESTINATIONS["rekordbox"].available = lambda cfg: True
+RS.remove_dupes = lambda cfg, progress=None: {"playlists": [], "removed": 0, "backup": "b"}
 out = o.twins_join()
 res = out["result"]
 assert len(res["pairs"]) == 2 and not res["errors"], res
