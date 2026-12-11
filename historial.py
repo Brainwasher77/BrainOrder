@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from config import SUPPORT_DIR, log, write_atomic
-from plataforma import safe_move
+from plataforma import safe_move, path_key
 
 DIR = SUPPORT_DIR / "historial"
 KEEP = 300  # el Historial también sirve para encontrar canciones que Rekordbox perdió
@@ -186,10 +186,10 @@ def apply_undo(op, todo, protect=(), progress=None):
                 log(f"No pude revertir {orig} -> {cur}: {e2}")
         raise
     # carpetas que quedaron vacías por culpa de la operación (nunca las raíces del usuario)
-    protect = {os.path.normcase(os.path.normpath(p)) for p in protect if p}
+    protect = {path_key(os.path.normpath(p)) for p in protect if p}
     for cur, _ in done:
         d = Path(cur).parent
-        while os.path.normcase(os.path.normpath(str(d))) not in protect and d.parent != d:
+        while path_key(os.path.normpath(str(d))) not in protect and d.parent != d:
             try:
                 names = os.listdir(d)
                 if not all(x in JUNK for x in names):

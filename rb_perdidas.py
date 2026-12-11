@@ -21,7 +21,7 @@ import unicodedata
 from collections import defaultdict
 
 from config import log
-from plataforma import native
+from plataforma import native, path_key
 
 TOL = 4  # segundos
 KINDS = ("exacta", "misma", "version", "sin")
@@ -75,7 +75,7 @@ def _volume_ok(path):
 
 
 def _key(p):
-    return os.path.normcase(native(p))
+    return path_key(native(p))
 
 
 def read_tracks(con):
@@ -116,7 +116,7 @@ def disk_index(roots, skip_dirs=(DUP_DIR,)):
                 if f.startswith(".") or not f.lower().endswith(AUDIO):
                     continue
                 p = os.path.join(d, f)
-                k = os.path.normcase(p)
+                k = path_key(p)
                 if k in seen:
                     continue
                 seen.add(k)

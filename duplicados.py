@@ -16,6 +16,7 @@ from pathlib import Path
 import armonia
 import biblioteca as b
 import reglas
+from plataforma import path_key
 
 try:
     import mutagen
@@ -41,9 +42,9 @@ def _quick_hash(path, chunk=262144):
 def _real(path):
     try:
         st = os.stat(path)
-        return (st.st_dev, st.st_ino) if st.st_ino else os.path.normcase(os.path.realpath(path))
+        return (st.st_dev, st.st_ino) if st.st_ino else path_key(os.path.realpath(path))
     except OSError:
-        return os.path.normcase(os.path.realpath(path))
+        return path_key(os.path.realpath(path))
 
 
 def _bitrate(path):

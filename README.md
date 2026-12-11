@@ -49,8 +49,9 @@ El script copia la app a tu carpeta de datos y crea un entorno de Python propio 
 - Si una versión nueva necesita componentes nuevos, se instalan solos al abrirla (con el instalador quedan en `componentes/` de la carpeta de datos). Si instalas un `.dmg`/`.exe` más nuevo que tu versión, su código reemplaza al anterior; si es más viejo, se sigue usando el actualizado.
 - Solo hace falta volver a correr el instalador si cambias de computador.
 - Antes de instalar una versión descargada se comprueba que el paquete viene de GitHub por HTTPS, que es BrainOrder completo, que es la versión anunciada (o más nueva) y que todo su código compila. Una descarga a medias, mezclada o dañada se descarta y se reintenta después.
+- **Desde 2.60.0 solo se instalan versiones firmadas por @BRAINWASHERDJ** (`firma.json`, Ed25519): la lista de todos los archivos con su huella, firmada con una llave secreta que no está en GitHub. Si alguien lograra subir algo a este repositorio sin esa llave, BrainOrder no lo instala.
 
-Para publicar una versión nueva: sube los cambios a `main` y aumenta `build` en `version.json`.
+Para publicar una versión nueva: cambia `version` y `build` en `version.json` → `git add -A` → `python3 empaquetar/firmar.py <ruta a brainorder-firma-principal.key>` → `git add firma.json` → commit → push a `main`. `python3 empaquetar/firmar.py --revisar` comprueba que la firma cubre exactamente lo que se va a publicar. La llave secreta nunca se sube (`*.key` está en `.gitignore` y el script se niega a firmar si encuentra una).
 
 ## Conectar Spotify (una vez)
 1. Entra a <https://developer.spotify.com/dashboard> con tu cuenta (Spotify exige que el dueño de la app sea **Premium**).
@@ -144,6 +145,16 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 - **Reorganizar** te propone las canciones siempre. Solo si marcas «No volver a proponer las que dejo» se dejan de mostrar las que dejas donde están (esa elección se recuerda, y las fijadas se pueden soltar cuando quieras).
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
+
+**2.60.0 (fallas, redundancias y seguridad):**
+- **«Agregar todas» de Rekordbox ya no se queda colgada.** Si una playlist se llamaba igual que una de BrainOrder y traía canciones nuevas, la tarea se esperaba a sí misma 10 minutos por playlist y fallaba con «Hay otra tarea moviendo archivos». Ahora la tarea que ya tiene el turno de mover archivos puede seguir sin esperar.
+- **El vigilante de Rekordbox pide su turno** antes de mover tus playlists a la carpeta de BrainOrder o mudar archivos al cerrar Rekordbox (antes solo miraba que estuviera libre y podía escribir la librería al mismo tiempo que Organizar).
+- **Actualizaciones firmadas:** solo se instala lo firmado por @BRAINWASHERDJ (ver «Actualizaciones automáticas»).
+- **Informes Excel seguros:** un título, artista o nombre de playlist que empieza con «=» queda como texto, nunca como fórmula, y solo se guardan links `https`.
+- **Vista previa:** entrega exactamente el archivo que revisó (un enlace que salga de tus carpetas no se entrega).
+- **Tildes en las rutas:** macOS guarda «Canción» de dos maneras; ahora BrainOrder compara las rutas siempre igual en todas partes (antes algunas partes las veían distintas: una canción podía verse como libre o como faltante).
+- **Ajustes:** los cambios que hacen a la vez una tarea y un vigilante ya no se pisan.
+- Limpieza de código sin uso y una sola forma de mudar archivos al agregar playlists.
 
 **2.59.1:** **Canciones repetidas en Rekordbox:** el aviso ⧉ (arriba de «Tus playlists») ahora también cuenta las canciones repetidas DENTRO de tus playlists de Rekordbox (como «Champeta», que tenía 17 dos veces) y «Arreglar todo» las quita: se queda la primera y su lugar, y sale la fila que repite la misma pista o la misma canción en otro archivo (mismo artista y título, ±2 s; un remix o una versión de otra duración no cuenta). Solo sale de la playlist: el archivo y la pista en tu colección no se tocan (Rekordbox cerrado, con respaldo). Además Organizar ya no agrega una pista que la playlist ya tiene (pasaba cuando dos rutas o dos canciones de la plataforma caían en el mismo archivo). **Error 404 de Spotify:** si borraste en Spotify una playlist que BrainOrder había creado desde una carpeta (como «Cumbia»), BrainOrder ya no intenta agregarle canciones: desvincula la carpeta (sigue como playlist de carpeta, con su música) y quita los pendientes que iban para ella.
 

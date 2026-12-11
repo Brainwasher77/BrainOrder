@@ -13,10 +13,12 @@ Estado en SUPPORT/carpetas.json:
 import json
 import os
 import threading
+import unicodedata
 from pathlib import Path
 
 import reglas
 from config import AUDIO_EXT, SUPPORT_DIR, write_atomic
+from plataforma import path_key
 
 STATE = SUPPORT_DIR / "carpetas.json"
 _LOCK = threading.Lock()
@@ -25,7 +27,7 @@ APPLE = {"iTunes", "iTunes Media", "Music Media", "Media", "Automatically Add to
 
 
 def _key(p):
-    return os.path.normcase(os.path.normpath(str(p)))
+    return path_key(p)
 
 
 FIELDS = ("known", "dismissed", "dj_known", "dj_dismissed", "dj_programs", "roots", "imported", "dj_done")
@@ -35,6 +37,8 @@ def load():
     try:
         d = json.loads(STATE.read_text("utf-8"))
         st = {k: set(d.get(k) or []) for k in FIELDS}
+        for k in ("known", "dismissed", "imported", "roots"):  # guardadas antes de 2.60.0 sin unificar tildes
+            st[k] = {unicodedata.normalize("NFC", x) for x in st[k]}
         st["ok"] = True
         return st
     except Exception:

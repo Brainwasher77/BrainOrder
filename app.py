@@ -157,6 +157,40 @@ def _search_cache_put(path, hit):
             pass
 
 
+class _FilesLock:
+    """Turno de «mover archivos / escribir en programas de DJ». Una sola tarea a la vez, pero la tarea que ya
+    tiene el turno puede volver a pedirlo sin trabarse (antes «Agregar todas» se quedaba 10 min esperándose a
+    sí misma). locked(): True si alguien (cualquier hilo) lo tiene."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._n = 0
+        self._mu = threading.Lock()
+
+    def acquire(self, blocking=True, timeout=-1):
+        ok = self._lock.acquire(blocking, timeout) if blocking else self._lock.acquire(False)
+        if ok:
+            with self._mu:
+                self._n += 1
+        return ok
+
+    def release(self):
+        with self._mu:
+            self._n -= 1
+        self._lock.release()
+
+    def locked(self):
+        with self._mu:
+            return self._n > 0
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *a):
+        self.release()
+
+
 class Api:
     def __init__(self):
         self._window = None
@@ -174,7 +208,7 @@ class Api:
         #          así varias tareas avanzan a la vez y nunca se pisan los resultados.
         #  _files: mover archivos y tocar Rekordbox. Una sola tarea a la vez; las demás esperan en cola.
         self._state = threading.RLock()
-        self._files = threading.Lock()
+        self._files = _FilesLock()
         self._grp_changed = False   # el vigilante de Rekordbox cambió algún grupo (para avisar a la ventana)
         self._reg = threading.Lock()
         self._running = {}          # clave de tarea -> id
@@ -742,7 +776,8 @@ class Api:
             # si antes pareció que las habías borrado y elegiste «solo en Rekordbox», eso ya no aplica
             back = {v["pid"] for v in add.values()}
             if set(self._cfg.get("rb_keep") or []) & back:
-                self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x not in back]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x not in back]
                 config.save(self._cfg)
 
     def _dj_precheck(self, keys=None):
@@ -1010,8 +1045,8 @@ class Api:
         def run():
             from fuentes import carpetas as FC
             e0 = next((x for x in FC.entries(self._cfg) if FC.entry_pid(x) == pid), None)
-            inside = {os.path.normcase(f) for f in FC.audio_files(e0["path"])} if e0 and e0.get("path") else set()
-            paths = [m for m in FC.members(pid) if os.path.normcase(m) not in inside and FC.track_id(m) == track_id]
+            inside = {plataforma.path_key(f) for f in FC.audio_files(e0["path"])} if e0 and e0.get("path") else set()
+            paths = [m for m in FC.members(pid) if plataforma.path_key(m) not in inside and FC.track_id(m) == track_id]
             if not paths:
                 raise unificar.UnifyError("Esa canción está en la carpeta de la playlist: para quitarla, muévela a otra carpeta.")
             FC.forget(pid, paths)
@@ -1494,7 +1529,8 @@ class Api:
                         self._cfg["dj_folder_confirmed"] = self._cfg.get("rekordbox_folder")
                         synced = {v["pid"] for v in (base or {}).values()}
                         if self._cfg.get("rb_revert"):
-                            self._cfg["rb_revert"] = [p for p in self._cfg["rb_revert"] if p not in synced]
+                            with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                                self._cfg["rb_revert"] = [p for p in self._cfg["rb_revert"] if p not in synced]
                             config.save(self._cfg)
                     if isinstance(st, dict) and k in mik_dj.PROGRAMS and self._cfg.get("rb_mik_auto", True):
                         # lo que analizó Mixed In Key (key, energía y hot cues) va también a ese programa
@@ -2052,12 +2088,14 @@ class Api:
 
     def pin(self, paths):
         """Fijar archivos donde están: Reorganizar no los vuelve a proponer."""
-        self._cfg["pinned_paths"] = sorted(set(self._cfg.get("pinned_paths", [])) | set(paths or []))
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["pinned_paths"] = sorted(set(self._cfg.get("pinned_paths", [])) | set(paths or []))
         config.save(self._cfg)
         return {"ok": True, "pinned": self._cfg["pinned_paths"]}
 
     def unpin(self, paths):
-        self._cfg["pinned_paths"] = sorted(set(self._cfg.get("pinned_paths", [])) - set(paths or []))
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["pinned_paths"] = sorted(set(self._cfg.get("pinned_paths", [])) - set(paths or []))
         config.save(self._cfg)
         return {"ok": True, "pinned": self._cfg["pinned_paths"]}
 
@@ -2108,7 +2146,7 @@ class Api:
         from fuentes import carpetas as FC
         if not files:
             return []
-        want = {os.path.normcase(f): f for f in files}
+        want = {plataforma.path_key(f): f for f in files}
         imported = {(e.get("program"), str(e.get("ref"))) for e in FC.entries(self._cfg) if e.get("program")}
         out = []
         for prog in DJ.enabled_programs(self._cfg):
@@ -2116,7 +2154,7 @@ class Api:
             if lists is None:
                 lists = DJ.read(self._cfg, prog) or {}
             for ref, v in lists.items():
-                hits = [want[k] for k in (os.path.normcase(p) for p in v.get("paths") or []) if k in want]
+                hits = [want[k] for k in (plataforma.path_key(p) for p in v.get("paths") or []) if k in want]
                 if hits:
                     out.append({"program": prog, "label": DJ.LABELS.get(prog, prog), "ref": str(ref), "name": v["name"],
                                 "count": len(hits), "total": len(v.get("paths") or []), "files": [Path(h).name for h in hits[:6]],
@@ -2370,7 +2408,7 @@ class Api:
         """Canciones de la playlist: las nuevas + tu archivo de siempre en lugar de cada repetida."""
         out, seen = [], set()
         for f in list(nov["new"]) + [h["existing"] for h in nov["have"] if h["why"] != "repetida_en_la_playlist"]:
-            k = os.path.normcase(os.path.normpath(f))
+            k = plataforma.path_key(os.path.normpath(f))
             if k not in seen:
                 seen.add(k)
                 out.append(f)
@@ -2527,7 +2565,8 @@ class Api:
             CN.dj_mark(program, ref, done=True)
             mk = CN.dj_key(program, ref)  # sumada a otra: no vuelve a salir como «perdida» (ver rb_outside)
             if mk not in (self._cfg.get("dj_merged") or []):
-                self._cfg["dj_merged"] = (self._cfg.get("dj_merged") or []) + [mk]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["dj_merged"] = (self._cfg.get("dj_merged") or []) + [mk]
                 config.save(self._cfg)
             self._dj_group(out.get("pid"), opts)
             out["result"]["adopt"] = self._rb_adopt_after_import(program, ref, out, opts)
@@ -2652,7 +2691,8 @@ class Api:
         done = {str(j["ref"]) for j in res.pop("done", [])}
         # sigue marcada como nacida en Rekordbox: Organizar no la reescribe (no hay copia) y lo que cambies en
         # ella pasa solo a BrainOrder / Spotify (Rekordbox manda)
-        self._cfg["rb_adopt"] = [j for j in self._cfg.get("rb_adopt") or [] if str(j["ref"]) not in done]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["rb_adopt"] = [j for j in self._cfg.get("rb_adopt") or [] if str(j["ref"]) not in done]
         config.save(self._cfg)
         folder = self._cfg.get("rekordbox_folder") or "BrainOrder"
         msg = []
@@ -2814,16 +2854,11 @@ class Api:
             return files, info
         self._dj_precheck()
         dest.mkdir(parents=True, exist_ok=True)
-        if not self._files.acquire(timeout=600):
-            raise unificar.UnifyError("Hay otra tarea moviendo archivos. Vuelve a intentar en un momento.")
-        try:
-            res = organizador.relocate(ops, self._cfg, self._progress)
-            changes = res.get("changes") or {}
-            if changes:
-                self._dj_fix(changes)
-                info["op_id"] = historial.record("relocate", f"Importar «{name}»", list(changes.items()))
-        finally:
-            self._files.release()
+        # la mudanza de siempre (rutas en tus programas, Historial, fijadas): la misma que usa todo lo demás
+        res = self._relocate_ops(ops, f"Importar «{name}»")
+        changes = res.get("changes") or {}
+        if res.get("op_id"):
+            info["op_id"] = res["op_id"]
         info["moved"], info["skipped"] = res["moved"], res["skipped"]
         info["rekordbox"] = res.get("rekordbox")
         if src_folder is not None and CN._key(src_folder) != CN._key(dest):
@@ -2906,8 +2941,9 @@ class Api:
                         pl_entry = {"id": pid, "name": job["name"], "source": "spotify", "snapshot": snap,
                                     "analyzed_snapshot": snap, "total": len(tracks), "tracks": tracks, "url": url}
                         # deja de ser «importada sin plataforma»: ahora es la playlist de Spotify
-                        self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or []
-                                                         if keyf(e) != keyf(entry)]
+                        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                            self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or []
+                                                             if keyf(e) != keyf(entry)]
                         if job.get("origin"):
                             pl_entry["origin"] = job["origin"]
                             self._cfg.setdefault("playlist_origin", {})[pid] = job["origin"]
@@ -3203,8 +3239,7 @@ class Api:
                         and not plataforma.is_dup_dir(src):
                     dup_keep.setdefault(r["id"], src)
         dup_ids = set(dup_keep)
-        import unicodedata
-        nk = (lambda x: os.path.normcase(unicodedata.normalize("NFC", str(x))))  # macOS guarda tildes en otra forma
+        nk = (lambda x: plataforma.path_key(x))  # macOS guarda tildes en otra forma
         by_src = {nk(r["source"]): r for r in pl["tracks"] if r.get("source")}
         rest = Path(target) if target else root / "_Playlists eliminadas" / config.safe_name(name)
         dupdir = root / "_duplicados" / config.safe_name(name)
@@ -3433,9 +3468,8 @@ class Api:
         se apartó) y que hoy se ve con el archivo de otra fila (la misma canción en otra versión). Quitarla por
         su archivo no basta: hay que olvidar ese recuerdo por el id de la canción (artista + título del nombre).
         -> rutas recordadas a olvidar (nunca las que siguen usando las filas que se quedan)."""
-        import unicodedata
         from fuentes import carpetas as FC
-        nk = (lambda x: os.path.normcase(os.path.normpath(unicodedata.normalize("NFC", str(x)))))
+        nk = (lambda x: plataforma.path_key(x))
         out_pos = {r.get("pos") for r in rows}
         kept = [r for r in all_rows or [] if r.get("pos") not in out_pos]
         out_ids = {r.get("id") for r in rows if str(r.get("id") or "").startswith(FC.PREFIX)} - {r.get("id") for r in kept}
@@ -3450,9 +3484,8 @@ class Api:
         y la otra un recuerdo (un nombre viejo que se resuelve a ese archivo). Al quitar «una» de las dos, sea cual
         sea la que marcaste, se olvida el recuerdo y se queda el archivo: si no, las dos volvían a salir.
         -> rutas recordadas a olvidar."""
-        import unicodedata
         from fuentes import carpetas as FC
-        nk = (lambda x: os.path.normcase(os.path.normpath(unicodedata.normalize("NFC", str(x)))))
+        nk = (lambda x: plataforma.path_key(x))
         mem = FC.members(pid)
         have = {nk(m) for m in mem}
         inside = (nk(folder).rstrip(os.sep) + os.sep) if folder else None
@@ -3590,7 +3623,8 @@ class Api:
             deleted.add(pid)
         elif src == "carpetas" and entry:
             keyf = (lambda e: (e.get("path"), e.get("program"), str(e.get("ref"))))
-            self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or [] if keyf(e) != keyf(entry)]
+            with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or [] if keyf(e) != keyf(entry)]
             if entry.get("path"):
                 CN.undismiss(entry["path"])  # si la carpeta sigue, aparece en «Playlists nuevas» (sin preguntar)
                 CN.mark(entry["path"], known=True)
@@ -3614,15 +3648,18 @@ class Api:
         names = dict(self._cfg.get("playlist_names") or {})
         names.pop(pid, None)
         self._cfg["playlist_names"] = names
-        self._cfg["spotify_links"] = {k: v for k, v in (self._cfg.get("spotify_links") or {}).items() if v.get("pid") != pid}
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["spotify_links"] = {k: v for k, v in (self._cfg.get("spotify_links") or {}).items() if v.get("pid") != pid}
         rules = dict(self._cfg.get("rules") or {})
         if rules:
             rules["playlist_order"] = [x for x in rules.get("playlist_order") or [] if x != pid]
             rules["playlist_mode"] = {k: v for k, v in (rules.get("playlist_mode") or {}).items() if k != pid}
             self._cfg["rules"] = rules
-        self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x != pid]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x != pid]
         (self._cfg.get("playlist_origin") or {}).pop(pid, None)
-        self._cfg["stats_hidden"] = [x for x in self._cfg.get("stats_hidden") or [] if x != pid]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["stats_hidden"] = [x for x in self._cfg.get("stats_hidden") or [] if x != pid]
         config.save(self._cfg)
         self._update_sp(lambda d: d.update(playlists=[x for x in d["playlists"] if x["id"] != pid],
                                            foreign_ok=[x for x in d.get("foreign_ok") or [] if x["id"] != pid]))
@@ -3643,8 +3680,10 @@ class Api:
                 mode[new] = mode.pop(old)
             rules["playlist_mode"] = mode
             self._cfg["rules"] = rules
-        self._cfg["rb_keep"] = [new if x == old else x for x in self._cfg.get("rb_keep") or []]
-        self._cfg["stats_hidden"] = [new if x == old else x for x in self._cfg.get("stats_hidden") or []]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["rb_keep"] = [new if x == old else x for x in self._cfg.get("rb_keep") or []]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["stats_hidden"] = [new if x == old else x for x in self._cfg.get("stats_hidden") or []]
         gr = dict(self._cfg.get("pl_groups") or {})
         if old in gr:
             gr[new] = gr.pop(old)
@@ -3724,8 +3763,9 @@ class Api:
                 if entry.get("path") and new_folder is not None and res.get("move"):
                     new_entry["path"] = str(new_folder)
                 keyf = (lambda e: (e.get("path"), e.get("program"), str(e.get("ref"))))
-                self._cfg["folder_playlists"] = [new_entry if keyf(e) == keyf(entry) else e
-                                                 for e in self._cfg.get("folder_playlists") or []]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["folder_playlists"] = [new_entry if keyf(e) == keyf(entry) else e
+                                                     for e in self._cfg.get("folder_playlists") or []]
                 new_pid = FC.entry_pid(new_entry)
                 self._migrate_pid(pid, new_pid)
                 if entry.get("program") and not ref:
@@ -4004,12 +4044,14 @@ class Api:
                 e = ents.get(L["id"])
                 if e:
                     keyf = (lambda x: (x.get("path"), x.get("program"), str(x.get("ref"))))
-                    self._cfg["folder_playlists"] = [x for x in self._cfg.get("folder_playlists") or [] if keyf(x) != keyf(e)]
+                    with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                        self._cfg["folder_playlists"] = [x for x in self._cfg.get("folder_playlists") or [] if keyf(x) != keyf(e)]
                     if e.get("program") and e.get("ref"):
                         CN.dj_mark(e["program"], e["ref"], done=True)
                     FC.forget(L["id"], FC.members(L["id"]))
                 else:
-                    self._cfg["deleted_playlists"] = sorted(set(self._cfg.get("deleted_playlists") or []) | {L["id"]})
+                    with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                        self._cfg["deleted_playlists"] = sorted(set(self._cfg.get("deleted_playlists") or []) | {L["id"]})
                 for j in cola_spotify.load():
                     if j.get("local_pid") == L["id"] or (j.get("pid") == L["id"] and j.get("kind") != "delete"):
                         cola_spotify.remove(j["id"])
@@ -4017,15 +4059,18 @@ class Api:
                 po.pop(L["id"], None)
                 if po.get(K["id"]) == "rekordbox":
                     po.pop(K["id"], None)  # ahora es tu playlist de Spotify con su playlist en Rekordbox
-                self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x not in (L["id"], K["id"])]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["rb_keep"] = [x for x in self._cfg.get("rb_keep") or [] if x not in (L["id"], K["id"])]
                 rules = dict(self._cfg.get("rules") or {})
                 if rules.get("playlist_order"):
                     order = [K["id"] if x == L["id"] else x for x in rules["playlist_order"]]
                     rules["playlist_order"] = list(dict.fromkeys(order))
                     self._cfg["rules"] = rules
-                self._cfg["stats_hidden"] = [x for x in self._cfg.get("stats_hidden") or [] if x != L["id"]]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["stats_hidden"] = [x for x in self._cfg.get("stats_hidden") or [] if x != L["id"]]
                 (self._cfg.get("playlist_names") or {}).pop(L["id"], None)
-                self._cfg["grp_moves"] = {k: v for k, v in (self._cfg.get("grp_moves") or {}).items() if k != L["id"]}
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["grp_moves"] = {k: v for k, v in (self._cfg.get("grp_moves") or {}).items() if k != L["id"]}
                 links[L["id"]] = K["id"]
                 res["pairs"].append({"name": K["name"], "kind": pr["kind"], "added": len(pr["_extra"])})
             self._cfg["pl_groups"] = groups
@@ -4056,7 +4101,7 @@ class Api:
             return {"analysis": analysis, "result": res}
         return self._task(run, "twins", "Juntar playlists repetidas", files=True)
 
-    def playlist_common(self, keep_pid, lose_pid, pairs):
+    def _playlist_common(self, keep_pid, lose_pid, pairs):
         """Una sola playlist se queda con las comunes (ver playlist_common_multi)."""
         return self.playlist_common_multi(lose_pid, [{"keep": keep_pid, "pairs": pairs}])
 
@@ -4070,7 +4115,6 @@ class Api:
         va a _duplicados. Nunca se borra música y se puede deshacer en Historial."""
         def run():
             from fuentes import carpetas as FC
-            import unicodedata
             analysis = self._analysis() or []
             keep_ids = list(dict.fromkeys(g.get("keep") for g in groups or [] if g.get("keep")))
             if not keep_ids or lose_pid in keep_ids:
@@ -4114,7 +4158,7 @@ class Api:
             names = [ctx[pid][0]["name"] for pid in keep_ids]
             res = {"name": L["name"], "keep": names[0] if len(names) == 1 else None, "keeps": names, "count": len(match)}
             # 1) archivos que viven en la carpeta de la que se desmantela
-            nk = (lambda x: os.path.normcase(unicodedata.normalize("NFC", str(x))))
+            nk = (lambda x: plataforma.path_key(x))
 
             def folder_of(pid):
                 K, sk, ek, fk = ctx[pid]
@@ -4362,7 +4406,6 @@ class Api:
         def run():
             nonlocal dst_pid
             from fuentes import carpetas as FC
-            import unicodedata
             analysis = self._analysis() or []
             A, sa, ea, fa = self._pl_ctx(src_pid, analysis)
             if A.get("pending"):
@@ -4427,7 +4470,7 @@ class Api:
             if "liked" in (src_pid, dst_pid) and spotify_api.paused_until():
                 raise SpotifyPaused("Spotify está en pausa: «Me gusta» se cambia directo en Spotify, inténtalo cuando "
                                     "vuelva (lo ves arriba, en Spotify).")
-            nk = (lambda x: os.path.normcase(os.path.normpath(unicodedata.normalize("NFC", str(x)))))
+            nk = (lambda x: plataforma.path_key(x))
             names = [r.get("name") or "" for r in rows]
             res = {"name": A["name"], "into": B["name"] if B else None, "count": len(rows), "created": created,
                    "song": names[0] if len(rows) == 1 else None}
@@ -5055,7 +5098,8 @@ class Api:
                 pend = dict(self._cfg.get("dj_folder_pending") or {})
                 pend["rekordbox"] = found
                 self._cfg["dj_folder_pending"] = pend
-                self._cfg["dj_folder_old"] = list(dict.fromkeys(list(self._cfg.get("dj_folder_old") or []) + [found]))
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["dj_folder_old"] = list(dict.fromkeys(list(self._cfg.get("dj_folder_old") or []) + [found]))
                 config.save(self._cfg)
                 return rb_cambios.diff(rb_cambios.load_baseline(), state, analysis), state
             # le cambiaste el nombre a la carpeta en Rekordbox: BrainOrder usa ese nombre y lo pasa a tus otros programas
@@ -5252,7 +5296,8 @@ class Api:
         added = []
         for old, n in count.items():
             if n >= 20 and (old, str(dest)) not in have:
-                self._cfg["root_repoint"] = list(self._cfg.get("root_repoint") or []) + [[old, str(dest)]]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["root_repoint"] = list(self._cfg.get("root_repoint") or []) + [[old, str(dest)]]
                 added.append(old)
         if added:
             config.save(self._cfg)
@@ -5367,13 +5412,15 @@ class Api:
             if fc_gone:  # era una playlist de carpeta / importada (todavía sin Spotify): se quita la entrada
                 keyf = (lambda e: (e.get("path"), e.get("program"), str(e.get("ref"))))
                 drop = {keyf(e) for e in fc_gone}
-                self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or [] if keyf(e) not in drop]
+                with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                    self._cfg["folder_playlists"] = [e for e in self._cfg.get("folder_playlists") or [] if keyf(e) not in drop]
                 for e in fc_gone:
                     FC.forget(FC.entry_pid(e), FC.members(FC.entry_pid(e)))
                     if e.get("path"):
                         CN.mark(e["path"], known=True, dismissed=True)
-            self._cfg["deleted_playlists"] = sorted(set(self._cfg.get("deleted_playlists") or []) |
-                                                    (gone - {FC.entry_pid(e) for e in fc_gone}))
+            with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                self._cfg["deleted_playlists"] = sorted(set(self._cfg.get("deleted_playlists") or []) |
+                                                        (gone - {FC.entry_pid(e) for e in fc_gone}))
             dropped = 0
             for j in cola_spotify.load():  # lo que faltaba pasarle a Spotify de la global ya no hace falta
                 if j.get("pid") in gone or j.get("local_pid") in gone or \
@@ -5647,7 +5694,8 @@ class Api:
         left_audio = res.get("audio_left", 0)
         if not keep_dirs and not left_audio:
             res["trash"] = accesos.to_trash([root])
-            self._cfg["library_roots"] = [r for r in self._cfg.get("library_roots") or [] if str(Path(r)) != root]
+            with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                self._cfg["library_roots"] = [r for r in self._cfg.get("library_roots") or [] if str(Path(r)) != root]
             res["root_removed"] = True
         else:
             res["trash"] = accesos.to_trash([k for k in list(links) + sc["broken"] if not kept(k)])
@@ -6268,9 +6316,9 @@ class Api:
                             self._sp_put_local(pid, local)
                     # el archivo también: si estaba en la carpeta de esta playlist, se muda a la playlist donde lo
                     # pusiste (o a otra que lo tenga, o a _Sin Playlist) cuando cierres Rekordbox
-                    here = os.path.normcase(os.path.normpath(pl.get("folder") or ""))
+                    here = plataforma.path_key(os.path.normpath(pl.get("folder") or ""))
                     for f in rem if pl.get("folder") else ():
-                        if os.path.normcase(os.path.dirname(os.path.normpath(f))) == here and os.path.exists(f):
+                        if plataforma.path_key(os.path.dirname(os.path.normpath(f))) == here and os.path.exists(f):
                             moves.append({"src": f, "dest": added_to.get(f) or self._rb_home_for(f, pid, analysis),
                                           "from": name})
                     parts = ([f"+{len(add)}"] if add else []) + ([f"−{len(rem)}"] if rem else [])
@@ -6302,9 +6350,9 @@ class Api:
                         FC.remember(pid, add)
                     if rem:
                         FC.forget(pid, rem)
-                        here = os.path.normcase(os.path.normpath(pl["folder"]))
+                        here = plataforma.path_key(os.path.normpath(pl["folder"]))
                         for f in rem:
-                            if os.path.normcase(os.path.dirname(os.path.normpath(f))).startswith(here) and os.path.exists(f):
+                            if plataforma.path_key(os.path.dirname(os.path.normpath(f))).startswith(here) and os.path.exists(f):
                                 dest = added_to.get(f) or self._rb_home_for(f, pid, analysis)
                                 moves.append({"src": f, "dest": dest, "from": name})
                     done.append(f"«{name}»: {('+' + str(len(add)) + ' ') if add else ''}{('−' + str(len(rem))) if rem else ''}".strip()
@@ -6405,9 +6453,15 @@ class Api:
         while True:
             time.sleep(15)
             try:
-                if not self._files.locked():
-                    # le cambiaste el nombre a la carpeta de playlists mientras BrainOrder estaba abierto
-                    rr = self._root_check()
+                # cada trabajo del vigilante TOMA el turno de archivos (antes solo miraba si estaba libre: una
+                # tarea que empezara justo en ese instante escribía Rekordbox al mismo tiempo)
+                rr = None
+                if self._files.acquire(blocking=False):
+                    try:
+                        # le cambiaste el nombre a la carpeta de playlists mientras BrainOrder estaba abierto
+                        rr = self._root_check()
+                    finally:
+                        self._files.release()
                     if rr and self._window:
                         self._window.evaluate_js(f"window.onRootRenamed && onRootRenamed({json.dumps(rr)})")
                 if self._cfg.get("root_repoint") and not self._files.locked():
@@ -6419,10 +6473,14 @@ class Api:
                             self._window.evaluate_js(f"window.onRbAuto && onRbAuto({payload})")
                     except Exception as e:
                         config.log(f"corregir rutas tras renombrar la carpeta: {e!r}")
-                if self._cfg.get("rb_adopt") and not self._files.locked() and not rekordbox_sync.rekordbox_running():
+                if self._cfg.get("rb_adopt") and not rekordbox_sync.rekordbox_running() and \
+                        self._files.acquire(blocking=False):
                     # cerraste Rekordbox: las playlists que agregaste pasan a la carpeta de BrainOrder
                     try:
-                        ad = self._rb_adopt_run()
+                        try:
+                            ad = self._rb_adopt_run()
+                        finally:
+                            self._files.release()
                         if ad and ad.get("messages") and self._window:
                             payload = json.dumps({"done": ["📥 " + m for m in ad["messages"]], "asked": [], "moves": 0})
                             self._window.evaluate_js(f"window.onRbAuto && onRbAuto({payload})")
@@ -6446,10 +6504,14 @@ class Api:
                         config.log(f"grupos como carpetas al cerrar Rekordbox: {e!r}")
                     finally:
                         self._files.release()
-                if self._cfg.get("rb_moves") and not self._files.locked() and not rekordbox_sync.rekordbox_running():
+                if self._cfg.get("rb_moves") and not rekordbox_sync.rekordbox_running() and \
+                        self._files.acquire(blocking=False):
                     # cerraste Rekordbox: se mudan los archivos que sacaste de playlists de carpeta
                     try:
-                        mv = self._rb_run_moves()
+                        try:
+                            mv = self._rb_run_moves()
+                        finally:
+                            self._files.release()
                         if mv and self._window:
                             payload = json.dumps({"done": [f"📁 {mv['moved']} archivo(s) mudado(s) a su carpeta nueva"],
                                                   "asked": [], "moves": 0})
@@ -6653,7 +6715,8 @@ class Api:
             # volver a como está en la plataforma: se reescribe la playlist en Rekordbox ya mismo
             if revert:
                 if rekordbox_sync.rekordbox_running():
-                    self._cfg["rb_revert"] = sorted(set(self._cfg.get("rb_revert") or []) | revert)
+                    with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+                        self._cfg["rb_revert"] = sorted(set(self._cfg.get("rb_revert") or []) | revert)
                     config.save(self._cfg)
                     errors.append("Rekordbox está abierto: ciérralo y dale Organizar para devolver esas playlists a como están en la plataforma.")
                 else:
@@ -6926,9 +6989,6 @@ class Api:
             return {"programs": out, "applied": bool(apply), "none": not keys}
         return self._task(run, "mik_dj", "Mixed In Key → programas de DJ", files=bool(apply))
 
-    def mik_rb(self, apply=False):  # compatibilidad
-        return self.mik_dj(apply, ["rekordbox"])
-
     def _watch_mik(self):
         """Cada 5 min: a cada programa de DJ cerrado le pasa lo nuevo de MIK (con respaldo)."""
         import time
@@ -6967,7 +7027,8 @@ class Api:
 
     def rb_unkeep(self, pid):
         """Vuelve a sincronizar esa playlist desde su plataforma (deja de mandar Rekordbox)."""
-        self._cfg["rb_keep"] = [p for p in self._cfg.get("rb_keep") or [] if p != pid]
+        with config.CFG_LOCK:  # leer-cambiar-escribir sin que otro hilo se meta en medio
+            self._cfg["rb_keep"] = [p for p in self._cfg.get("rb_keep") or [] if p != pid]
         config.save(self._cfg)
         return {"ok": True, "keep": self._cfg["rb_keep"]}
 
@@ -7012,7 +7073,7 @@ class Api:
                     tops.add(str(Path(*parts[:4])))
         roots += sorted(tops)
         out = []
-        for r in sorted({os.path.normcase(os.path.abspath(r)) for r in roots if r and os.path.isdir(r)}, key=len):
+        for r in sorted({plataforma.path_key(os.path.abspath(r)) for r in roots if r and os.path.isdir(r)}, key=len):
             if not any(r.startswith(x.rstrip(os.sep) + os.sep) for x in out):
                 out.append(r)
         return out
@@ -7717,20 +7778,20 @@ class Api:
         _, inside, _ = rescate._walk(roots)
         if not inside:
             return {"items": [], "ok": 0, "only": 0, "used": 0, "bytes": 0}
-        only = {os.path.normcase(x["path"]) for x in self._rescue_scan(rb_paths)}
+        only = {plataforma.path_key(x["path"]) for x in self._rescue_scan(rb_paths)}
         self._progress("Mirando si tus programas de DJ usan alguna…", 0.7)
         used = {}
         for p in rb_paths:
-            used.setdefault(os.path.normcase(plataforma.native(p)), "Rekordbox")
+            used.setdefault(plataforma.path_key(plataforma.native(p)), "Rekordbox")
         for prog in DJ.enabled_programs(self._cfg):
             if prog == "rekordbox":
                 continue
             for v in (DJ.read(self._cfg, prog) or {}).values():
                 for p in v.get("paths") or []:
-                    used.setdefault(os.path.normcase(p), DJ.LABELS.get(prog, prog))
+                    used.setdefault(plataforma.path_key(p), DJ.LABELS.get(prog, prog))
         items = []
         for f in inside:
-            k = os.path.normcase(f["path"])
+            k = plataforma.path_key(f["path"])
             state = "only" if k in only else "used" if k in used else "ok"
             items.append({"path": f["path"], "size": f["size"], "state": state, **({"by": used[k]} if state == "used" else {})})
         items.sort(key=lambda x: ({"ok": 0, "used": 1, "only": 2}[x["state"]], x["path"].lower()))
@@ -7748,14 +7809,14 @@ class Api:
     def dup_clean(self, paths):
         """Manda a la Papelera las que tienen otra copia y nadie usa (se vuelve a comprobar justo antes).
         Nunca la única copia ni lo que usa un programa de DJ. Se puede recuperar desde la Papelera."""
-        want = {os.path.normcase(p) for p in paths or []}
+        want = {plataforma.path_key(p) for p in paths or []}
 
         def run():
             import accesos
             import rescate
             scan = self._dup_clean_scan()
-            todo = [x["path"] for x in scan["items"] if x["state"] == "ok" and os.path.normcase(x["path"]) in want]
-            skipped = sum(1 for x in scan["items"] if x["state"] != "ok" and os.path.normcase(x["path"]) in want)
+            todo = [x["path"] for x in scan["items"] if x["state"] == "ok" and plataforma.path_key(x["path"]) in want]
+            skipped = sum(1 for x in scan["items"] if x["state"] != "ok" and plataforma.path_key(x["path"]) in want)
             self._progress(f"Mandando {len(todo)} a la Papelera…", 0.85)
             done, errors, freed = [], [], 0
             for p in todo:
@@ -7969,7 +8030,7 @@ class Api:
             clean = []
             for d in dirs or []:
                 c = self._check_noplaylist_dir(d)
-                if os.path.normcase(c) not in {os.path.normcase(x) for x in clean}:
+                if plataforma.path_key(c) not in {plataforma.path_key(x) for x in clean}:
                     clean.append(c)
         except unificar.UnifyError as e:
             return {"ok": False, "error": str(e)}
@@ -7989,7 +8050,7 @@ class Api:
             if names["renamed"]:
                 self._build_analysis(light=True)
             analysis = self._analysis() or []
-            used = {os.path.normcase(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
+            used = {plataforma.path_key(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
             ib = self.inbox_status() if hasattr(self, "inbox_status") else {}
             inbox_files = list(ib.get("loose") or [])
             inbox = Path(self._cfg["inbox"])
@@ -7999,7 +8060,7 @@ class Api:
             rows = [{"path": f, "where": "descargas"} for f in inbox_files]
             for d in self._noplaylist_dirs():
                 for f in biblioteca.walk_audio(d):
-                    if os.path.normcase(f) not in used and "_duplicados" not in Path(f).parts:
+                    if plataforma.path_key(f) not in used and "_duplicados" not in Path(f).parts:
                         rows.append({"path": f, "where": Path(d).name})
             # sugerencia: la playlist donde más canciones tienes de ese artista
             by_artist = collections.defaultdict(collections.Counter)
@@ -8079,7 +8140,7 @@ class Api:
                 pf = p.get("folder") or self._pl_ctx(p["id"], analysis)[3]
             except Exception:
                 pf = p.get("folder")
-            if pf and os.path.normcase(str(Path(pf).resolve())) == os.path.normcase(str(f)):
+            if pf and plataforma.path_key(str(Path(pf).resolve())) == plataforma.path_key(str(f)):
                 raise unificar.UnifyError(f"Esa carpeta ya es de la playlist «{p['name']}»: elígela en la lista en vez de crear una nueva.")
         return f
 
@@ -8244,21 +8305,21 @@ class Api:
                 for r in pl.get("tracks") or []:
                     if r.get("source") and r.get("status") in (None, "ok", "elsewhere"):
                         paths.append(r["source"])
-        used = {os.path.normcase(p) for p in paths} if scope != "sin_playlist" else \
-            {os.path.normcase(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
+        used = {plataforma.path_key(p) for p in paths} if scope != "sin_playlist" else \
+            {plataforma.path_key(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
         for d in self._noplaylist_dirs():
             for f in biblioteca.walk_audio(d):
-                if os.path.normcase(f) not in used and "_duplicados" not in Path(f).parts:
+                if plataforma.path_key(f) not in used and "_duplicados" not in Path(f).parts:
                     paths.append(f)
         try:
             inbox = Path(self._cfg["inbox"])
             for f in biblioteca.walk_audio(inbox):
-                if os.path.normcase(f) not in used and "_duplicados" not in Path(f).parts:
+                if plataforma.path_key(f) not in used and "_duplicados" not in Path(f).parts:
                     paths.append(f)
         except (OSError, KeyError):
             pass
         seen, out = set(), []
-        paths = [p for p in paths if not (os.path.normcase(p) in seen or seen.add(os.path.normcase(p)))]
+        paths = [p for p in paths if not (plataforma.path_key(p) in seen or seen.add(plataforma.path_key(p)))]
         for n, p in enumerate(paths, 1):
             if n % 200 == 0:
                 self._progress(f"Leyendo género y energía: {n}/{len(paths)}…", n / max(1, len(paths)))
@@ -8440,7 +8501,7 @@ class Api:
             for f in biblioteca.walk_audio(r, ex):
                 if "_duplicados" in Path(f).parts or os.path.islink(f):
                     continue
-                k = os.path.normcase(os.path.realpath(f))
+                k = plataforma.path_key(os.path.realpath(f))
                 if k in seen:
                     continue
                 seen.add(k)
@@ -8676,7 +8737,7 @@ class Api:
                 self._files.release()
             # perdidas de Rekordbox que no pudieron volver a su ruta exacta (había otro archivo): se reconectan
             relink = {wanted[t][0]["target"]: new for t, new in changes.items()
-                      if wanted[t][0]["kind"] == "rb" and os.path.normcase(new) != os.path.normcase(wanted[t][0]["target"])}
+                      if wanted[t][0]["kind"] == "rb" and plataforma.path_key(new) != plataforma.path_key(wanted[t][0]["target"])}
             rb_note = None
             if relink:
                 if rekordbox_sync.rekordbox_running():
@@ -8767,9 +8828,6 @@ class Api:
         plataforma.open_url(url)
         return {"ok": True}
 
-    def deemix_ok(self, url):
-        return plataforma.deemix_ok(url or "")
-
     def open_deemix(self, url):
         """Abre el link en deemix (a su cola si ya está abierto)."""
         r = plataforma.open_deemix(url or "")
@@ -8819,9 +8877,6 @@ class Api:
             self._files.release()
             return False
         return True
-
-    def platform(self):
-        return {"win": plataforma.IS_WIN, "mac": plataforma.IS_MAC}
 
     def export_excel(self):
         """Genera un Excel con las canciones que faltan (nombre, artista, Spotify, Deezer)."""

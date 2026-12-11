@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import rb_perdidas as RP
+from plataforma import path_key
 
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
@@ -115,10 +116,10 @@ def outside_dirs(cfg):
     carpetas de tu carpeta de Música que no están en Ajustes."""
     home = Path.home()
     known = [cfg.get("dest_root"), cfg.get("inbox")] + list(cfg.get("library_roots") or [])
-    known = [os.path.normcase(os.path.abspath(k)) for k in known if k]
+    known = [path_key(os.path.abspath(k)) for k in known if k]
 
     def inside_known(p):
-        q = os.path.normcase(os.path.abspath(str(p)))
+        q = path_key(os.path.abspath(str(p)))
         return any(q == k or q.startswith(k.rstrip(os.sep) + os.sep) or k.startswith(q.rstrip(os.sep) + os.sep)
                    for k in known)
     out = [home / "Downloads", home / "Desktop"]

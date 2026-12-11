@@ -20,7 +20,7 @@ from pathlib import Path
 import biblioteca as b
 import reglas
 from config import AUDIO_EXT, log
-from plataforma import free_name, identical, is_dup_dir, native, safe_move, same_file
+from plataforma import free_name, identical, is_dup_dir, native, safe_move, same_file, path_key
 
 DUP_DIR = "_duplicados"
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini"}
@@ -35,15 +35,15 @@ class UnifyError(Exception):
 def _real(path):
     try:
         st = os.stat(path)
-        return (st.st_dev, st.st_ino) if st.st_ino else os.path.normcase(os.path.realpath(path))
+        return (st.st_dev, st.st_ino) if st.st_ino else path_key(os.path.realpath(path))
     except OSError:
-        return os.path.normcase(os.path.realpath(path))
+        return path_key(os.path.realpath(path))
 
 
 def _pkey(p):
     """Clave para comparar una ruta de BrainOrder con una de Rekordbox: mismas barras y, en Windows,
     sin distinguir mayúsculas (C:/Users/Frank y c:\\users\\frank son el mismo archivo)."""
-    return os.path.normcase(native(str(p)))
+    return path_key(native(str(p)))
 
 
 def _with_links(paths):
@@ -538,8 +538,8 @@ def _rb_apply(path_change, dup_of, retired=None, progress=None):
                 for c in db.get_content():
                     p = RC.content_path(c)
                     if p and os.path.islink(p):
-                        link_idx[os.path.normcase(os.path.realpath(p))].append(c)
-            return list(link_idx.get(os.path.normcase(os.path.realpath(path)), []))
+                        link_idx[path_key(os.path.realpath(p))].append(c)
+            return list(link_idx.get(path_key(os.path.realpath(path)), []))
 
         def put(c, new):
             """c pasa a apuntar a `new`; si ya hay otra pista ahí, se unen (no quedan dos)."""

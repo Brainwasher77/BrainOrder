@@ -13,16 +13,16 @@ Los accesos directos y la carpeta vacía se resuelven después con lo de accesos
 Aquí solo se calcula (sin mover nada), para poder probarlo.
 """
 import os
-import unicodedata
 from pathlib import Path
 
 from config import AUDIO_EXT
+from plataforma import path_key
 
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized"}
 
 
 def _k(p):
-    return os.path.normcase(unicodedata.normalize("NFC", os.path.normpath(str(p))))
+    return path_key(p)
 
 
 def inside(child, parent):

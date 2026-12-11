@@ -59,6 +59,13 @@ def native(p) -> str:
     return os.path.normpath(p) if IS_WIN else _squash(str(p))
 
 
+
+def path_key(p) -> str:
+    """La ÚNICA forma de comparar rutas en BrainOrder: tildes unificadas (macOS guarda «Canción» de dos maneras),
+    separadores y «..» resueltos, y mayúsculas como las trate el sistema (Windows no las distingue)."""
+    import unicodedata
+    return os.path.normcase(os.path.normpath(unicodedata.normalize("NFC", str(p))))
+
 # ---------------- abrir cosas ----------------
 def _popen(args):
     try:

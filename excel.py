@@ -8,6 +8,20 @@ from openpyxl.utils import get_column_letter
 from config import AUTHOR, COPYRIGHT, CREDIT
 
 
+def _save(wb, path):
+    """BrainOrder no escribe fórmulas: un título, artista o nombre de playlist que empieza con «=» (vienen de
+    etiquetas de MP3 y de playlists ajenas) se guarda como texto, nunca como fórmula que Excel ejecute."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+                link = cell.hyperlink
+                if link is not None and not str(getattr(link, "target", "") or "").lower().startswith("https://"):
+                    cell.hyperlink = None  # solo links web seguros (nada de file:, javascript: ni programas)
+    wb.save(path)
+
+
 def _sign(wb, ws):
     """Marca de agua del autor: propiedades del archivo, encabezado y pie al imprimir."""
     wb.properties.creator = AUTHOR
@@ -104,7 +118,7 @@ def build(analysis, path):
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     _sign(wb, ws)
-    wb.save(path)
+    _save(wb, path)
     return len(rows)
 
 
@@ -212,5 +226,5 @@ def build_playlist(pl, path):
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     _sign(wb, ws)
-    wb.save(path)
+    _save(wb, path)
     return {"total": total, "missing": cnt["missing"], "have": have}

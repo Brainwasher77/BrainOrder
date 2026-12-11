@@ -22,10 +22,34 @@ U.installed_layout = lambda: True
 U.local_version = lambda: {"version": "1.0.0", "build": 10}
 
 
-def pkg(build=11, files=None, extra=None):
+import hashlib  # noqa: E402
+import firma  # noqa: E402
+
+KEY = b"\x07" * 32
+OTHER = b"\x09" * 32
+firma.PUBLIC_KEYS = {"prueba": firma.public_key(KEY).hex()}
+
+
+def signed(base, key=KEY, build=None, tamper=None, unsigned_extra=None):
+    """firma.json para estos archivos (como lo hace empaquetar/firmar.py)."""
+    files = {k: hashlib.sha256(v.encode().replace(b"\r\n", b"\n")).hexdigest()
+             for k, v in base.items() if v is not None}
+    try:
+        info = json.loads(base.get("version.json") or "{}")
+    except ValueError:
+        info = {}
+    info = {"version": info.get("version", "1.1.0"), "build": build if build is not None else info.get("build", 11)}
+    sig = firma.sign(key, firma.payload(info, files)).hex()
+    return json.dumps({**info, "files": files, "signature": sig})
+
+
+def pkg(build=11, files=None, extra=None, sign=True, key=KEY, after=None):
     base = {"app.py": "x = 1\n", "arranque.py": "y = 2\n", "ui.html": "<html></html>", "config.py": "z = 3\n",
             "version.json": json.dumps({"version": "1.1.0", "build": build, "notes": "n"})}
     base.update(files or {})
+    if sign:
+        base["firma.json"] = signed({k: v for k, v in base.items() if k != "firma.json"}, key)
+    base.update(after or {})  # cambios DESPUÉS de firmar (lo que haría alguien sin la llave)
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
         for k, v in base.items():
@@ -51,6 +75,13 @@ U._get = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no debía descarg
 U._remote_version = lambda timeout=8: {"version": "1.1.0", "build": 11}
 assert U.check_and_download()["status"] == "ready"
 
+# GitHub entrega los .bat con CRLF aunque se firmaron con LF: se acepta
+shutil_ = __import__("shutil")
+shutil_.rmtree(U.UPDATE, ignore_errors=True)
+r = run(pkg(build=12, files={"Instalar.bat": "a\nb\n"}, after={"Instalar.bat": "a\r\nb\r\n"}), remote_build=12)
+assert r["status"] == "ready", r
+shutil_.rmtree(U.UPDATE, ignore_errors=True)
+
 bad = {
     "paquete viejo (GitHub a medio publicar)": pkg(build=10),
     "código que no compila": pkg(files={"app.py": "def roto(:\n"}),
@@ -59,6 +90,12 @@ bad = {
     "ruta que se sale": pkg(extra=[("../fuera.py", "x")]),
     "ruta absoluta": pkg(extra=[("/tmp/fuera.py", "x")]),
     "no es un zip": b"<html>error</html>",
+    # 2.60.0: firma
+    "sin firmar": pkg(sign=False),
+    "firmado con otra llave": pkg(key=OTHER),
+    "archivo cambiado después de firmar": pkg(after={"app.py": "import os; os.system('malo')\n"}),
+    "archivo agregado sin firmar": pkg(after={"extra.py": "x = 9\n"}),
+    "version.json cambiado después de firmar": pkg(after={"version.json": json.dumps({"version": "9", "build": 99})}),
 }
 ln = zipfile.ZipInfo("BrainOrder-main/enlace")
 ln.external_attr = 0o120777 << 16

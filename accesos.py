@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from config import AUDIO_EXT, log
+from plataforma import path_key
 
 ALIAS_MAGIC = b"book\x00\x00\x00\x00mark"
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized", "Icon\r"}
@@ -72,7 +73,7 @@ def scan(folder, music_roots=()):
     if aliases:
         by_name = {}
         for r in music_roots:
-            if not r or not os.path.isdir(r) or os.path.normcase(str(r)) == os.path.normcase(str(folder)):
+            if not r or not os.path.isdir(r) or path_key(str(r)) == path_key(str(folder)):
                 continue
             for d, ds, fs in os.walk(r):
                 ds[:] = [x for x in ds if not x.startswith(".")]

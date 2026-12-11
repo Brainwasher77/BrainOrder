@@ -11,6 +11,7 @@ from pathlib import Path
 
 import reglas
 from config import AUDIO_EXT, safe_name
+from plataforma import path_key
 
 try:
     import mutagen  # opcional: solo para archivos sin "Artista - Título" en el nombre
@@ -358,9 +359,9 @@ def walk_audio(root, excluder=None, keep=None):
 
 
 def _inside_any(path, roots):
-    p = os.path.normcase(os.path.realpath(path))
+    p = path_key(os.path.realpath(path))
     for r in roots:
-        r = os.path.normcase(os.path.realpath(str(r)))
+        r = path_key(os.path.realpath(str(r)))
         if p == r or p.startswith(r.rstrip(os.sep) + os.sep):
             return True
     return False

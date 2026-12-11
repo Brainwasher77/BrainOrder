@@ -9,6 +9,7 @@ import fnmatch
 import os
 import re
 from pathlib import Path, PurePath
+from plataforma import path_key
 
 DEFAULTS = {
     "exclude_dirs": [],          # rutas completas: no se entra nunca
@@ -82,7 +83,7 @@ class Excluder:
     """
 
     def __init__(self, rules):
-        self.dirs = [os.path.normcase(os.path.normpath(d)) for d in rules.get("exclude_dirs") or []]
+        self.dirs = [path_key(os.path.normpath(d)) for d in rules.get("exclude_dirs") or []]
         self.name_pats, self.path_pats = [], []
         for p in rules.get("exclude_patterns") or []:
             p = p.replace("\\", "/").strip()
@@ -96,7 +97,7 @@ class Excluder:
         return bool(self.dirs or self.name_pats or self.path_pats or self.min_seconds)
 
     def _under(self, path):
-        p = os.path.normcase(os.path.normpath(path))
+        p = path_key(os.path.normpath(path))
         return any(p == d or p.startswith(d + os.sep) for d in self.dirs)
 
     def _path_match(self, path):

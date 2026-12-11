@@ -91,4 +91,11 @@ assert code(A.url_for(TMP / "fuera.mp3"))[0] == 404
 assert code(A.url_for(music / "nota.txt"))[0] == 404
 assert code(A.url_for(music / ".." / "fuera.mp3"))[0] == 404
 assert code(ok, Host="evil.example")[0] == 403
+# 2.60.0: enlaces — uno que sale de tus carpetas no se entrega; uno que queda adentro entrega el archivo real
+os.symlink(TMP / "fuera.mp3", music / "enlace_fuera.mp3")
+os.symlink(music / "a.mp3", music / "enlace_dentro.mp3")
+assert code(A.url_for(music / "enlace_fuera.mp3"))[0] == 404
+st, body, _ = code(A.url_for(music / "enlace_dentro.mp3"))
+assert st == 200 and len(body) == 5003
+assert code(ok, Range="bytes=9000-9999")[0] == 416
 print("OK")

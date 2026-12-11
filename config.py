@@ -96,10 +96,15 @@ def load():
 _SAVE_LOCK = threading.Lock()
 
 
+# Candado de los ajustes: quien lee-cambia-escribe una lista o diccionario de los ajustes lo toma, y guardar
+# también, así una tarea y un vigilante nunca se pisan un cambio (antes se perdía uno de los dos).
+CFG_LOCK = threading.RLock()
+
+
 def save(cfg):
     """Guardado atómico y de a uno (varias tareas pueden guardar ajustes a la vez).
     Se escribe a un temporal, se fuerza al disco y se reemplaza; la versión anterior queda como .bak."""
-    with _SAVE_LOCK:
+    with CFG_LOCK, _SAVE_LOCK:
         SUPPORT_DIR.mkdir(parents=True, exist_ok=True)
         for attempt in range(5):  # otra tarea pudo cambiar un ajuste justo mientras se serializaba
             try:

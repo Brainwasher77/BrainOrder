@@ -20,12 +20,13 @@ import os
 from pathlib import Path
 
 from config import SUPPORT_DIR, log, safe_name
+from plataforma import path_key
 
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def _norm(p):
-    return os.path.normcase(os.path.normpath(str(p)))
+    return path_key(p)
 
 
 # ------------------------------------------------------------------ árbol de Rekordbox -> carpetas

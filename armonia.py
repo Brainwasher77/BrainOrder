@@ -58,12 +58,6 @@ def to_camelot(s):
     return None
 
 
-def camelot_sort(k):
-    """Orden de la rueda: 1A, 1B, 2A, 2B… (sin key al final)."""
-    m = re.fullmatch(r"(\d+)([AB])", k or "")
-    return (int(m.group(1)), m.group(2)) if m else (99, "Z")
-
-
 def compatible(a, b):
     """Mezcla armónica: misma key, ±1 en la rueda (misma letra) o cambio A/B con el mismo número."""
     if not a or not b:

@@ -1,5 +1,5 @@
 {
-  "version": "2.59.1",
-  "build": 145,
-  "notes": "Canciones repetidas dentro de las playlists de Rekordbox: se quitan con un botón y Organizar ya no mete dos veces la misma pista. Una playlist borrada en Spotify ya no da «Error 404»: la carpeta se desvincula."
+  "version": "2.60.0",
+  "build": 146,
+  "notes": "«Agregar todas» de Rekordbox ya no se queda colgada, el vigilante de Rekordbox pide su turno, actualizaciones firmadas, Excel sin fórmulas escondidas, rutas con tildes iguales en todas partes y limpieza de código."
 }

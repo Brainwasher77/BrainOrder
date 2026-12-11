@@ -15,12 +15,13 @@ from pathlib import Path
 
 import biblioteca as b
 from duplicados import _quick_hash
+from plataforma import path_key
 
 USED_STATUS = ("ok", "elsewhere")
 
 
 def _key(p):
-    return os.path.normcase(os.path.normpath(str(p)))
+    return path_key(p)
 
 
 def _akey(f):

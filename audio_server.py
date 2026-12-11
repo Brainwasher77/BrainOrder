@@ -22,21 +22,31 @@ _STATE = {"server": None, "port": None, "key": secrets.token_urlsafe(16), "roots
 _LOCK = threading.Lock()
 
 
-def _allowed(path):
+def _resolve_allowed(path):
+    """La ruta real (ya sin enlaces) si es audio de tus carpetas; si no, None. Se entrega ESA ruta, la misma
+    que se revisó (antes se revisaba la resuelta y se abría la original)."""
+    if not path:
+        return None
     try:
         p = Path(path).resolve()
     except (OSError, ValueError):
-        return False
+        return None
     if p.suffix.lower() not in AUDIO_EXT or not p.is_file():
-        return False
+        return None
     for r in _STATE["roots"]() or []:
+        if not r:
+            continue
         try:
             rr = Path(r).resolve()
         except (OSError, ValueError):
             continue
         if p == rr or rr in p.parents:
-            return True
-    return False
+            return p
+    return None
+
+
+def _allowed(path):
+    return _resolve_allowed(path) is not None
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -53,45 +63,46 @@ class _Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest((q.get("k") or [""])[0].encode(), _STATE["key"].encode()):
             self.send_error(403)
             return
-        path = (q.get("p") or [""])[0]
-        if not _allowed(path):
+        path = _resolve_allowed((q.get("p") or [""])[0])
+        if path is None:
             self.send_error(404)
             return
         try:
-            size = os.path.getsize(path)
+            f = open(path, "rb")
+            size = os.fstat(f.fileno()).st_size
         except OSError:  # lo movieron justo ahora
             self.send_error(404)
             return
-        start, end = 0, size - 1
-        rng = self.headers.get("Range")
-        if rng and rng.startswith("bytes="):
-            a, _, b = rng[6:].split(",")[0].partition("-")
-            try:
-                if a:
-                    start, end = int(a), (int(b) if b else size - 1)
-                else:
-                    start = max(0, size - int(b))
-            except ValueError:
-                start, end = 0, size - 1
-            end = min(end, size - 1)
-            if start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.end_headers()
-                return
-            self.send_response(206)
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        else:
-            self.send_response(200)
-        ext = Path(path).suffix.lower()
-        self.send_header("Content-Type", TYPES.get(ext) or mimetypes.guess_type(path)[0] or "application/octet-stream")
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(end - start + 1))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
         try:
-            with open(path, "rb") as f:
+            start, end = 0, size - 1
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                a, _, b = rng[6:].split(",")[0].partition("-")
+                try:
+                    if a:
+                        start, end = int(a), (int(b) if b else size - 1)
+                    else:
+                        start = max(0, size - int(b))
+                except ValueError:
+                    start, end = 0, size - 1
+                end = min(end, size - 1)
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            ext = Path(path).suffix.lower()
+            self.send_header("Content-Type", TYPES.get(ext) or mimetypes.guess_type(path)[0] or "application/octet-stream")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
                 f.seek(start)
                 left = end - start + 1
                 while left > 0:
@@ -100,8 +111,10 @@ class _Handler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     left -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # el reproductor cortó (adelantaste o cerraste): normal
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # el reproductor cortó (adelantaste o cerraste): normal
+        finally:
+            f.close()
 
 
 def start(roots):

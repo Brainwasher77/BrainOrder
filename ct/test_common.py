@@ -3,7 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app, config, plataforma
 from pathlib import Path
 config.save = lambda c: None
-A = [v for v in vars(app).values() if isinstance(v, type) and hasattr(v, 'playlist_common')][0]
+A = [v for v in vars(app).values() if isinstance(v, type) and hasattr(v, '_playlist_common')][0]
 root = Path(tempfile.mkdtemp())
 fa, fb = root/'A', root/'B'; fa.mkdir(); fb.mkdir()
 def mk(p, data=b'x'*1000): p.write_bytes(data); return str(p)
@@ -33,7 +33,7 @@ def reloc(ops, label, extra=None):
     ch = {a: str(Path(d)/Path(a).name) for a, d in ops}
     got.update(ops=ops, extra=extra(ch) if extra else None); return {"moved": len(ops), "changes": ch}
 o._relocate_ops = reloc
-r = o.playlist_common('pb', 'pa', [[1,1],[2,2],[3,3]])
+r = o._playlist_common('pb', 'pa', [[1,1],[2,2],[3,3]])
 print(r['result'])
 for a, d in got['ops']: print(Path(a).name, '->', Path(d).relative_to(root))
 print('dup_of:', {Path(k).name: Path(v).name for k, v in got['extra']['dup_of'].items()})

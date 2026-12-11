@@ -34,7 +34,8 @@ r = f.save_settings(None)
 assert r["ok"] is False and "inesperado" in r["error"], r
 assert "save_settings: error inesperado" in config.LOG_FILE.read_text("utf-8")
 # lo que funciona pasa tal cual
-assert f.platform() == o.platform()
+o._reg, o._running = threading.Lock(), {"x": 1}
+assert f.running() == o.running() == {"keys": ["x"]}
 # por dentro Api no cambia: el error sigue saliendo como excepción
 try:
     o.save_settings(None)

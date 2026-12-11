@@ -105,6 +105,12 @@ def _verify(src, remote):
         raise RuntimeError("el paquete trae un version.json ilegible")
     if build < int(remote.get("build", 0)):
         raise RuntimeError(f"el paquete es de una versión anterior (build {build}): se reintenta después")
+    # 2.60.0: solo se instala lo firmado por @BRAINWASHERDJ (la firma se revisa con las llaves de ESTA copia)
+    import firma
+    try:
+        firma.check(src, got)
+    except ValueError as e:
+        raise RuntimeError(f"no se instala: {e}")
     for f in sorted(src.rglob("*.py")):
         try:
             compile(f.read_bytes(), str(f), "exec", dont_inherit=True)

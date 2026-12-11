@@ -830,17 +830,6 @@ class Spotify:
         return tracks
 
     def try_foreign(self, pid):
-        """Intenta leer una playlist ajena. Devuelve lista de tracks o None si Spotify no lo permite.
-        Desde febrero de 2026 Spotify ya no da las canciones de playlists que no son tuyas: no se pregunta
-        (cada intento gastaba consultas de la cuota)."""
+        """Playlists ajenas: desde febrero de 2026 Spotify ya no da sus canciones. No se pregunta (cada intento
+        gastaba consultas de la cuota): siempre None y la playlist queda «pendiente» de copiarse a una propia."""
         return None
-        try:
-            tracks = []
-            for it in self.paged(f"/playlists/{pid}/items", {"limit": 100, "additional_types": "track"}):
-                t = self._track(it.get("item") or it.get("track"))
-                if t:
-                    tracks.append(t)
-            return tracks
-        except SpotifyError as e:
-            log(f"Playlist ajena {pid} no legible: {e}")
-            return None
