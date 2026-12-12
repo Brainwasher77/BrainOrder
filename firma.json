@@ -1,5 +1,5 @@
 {
- "build": 146,
+ "build": 147,
  "files": {
   ".gitattributes": "7fd0aba17a06ec8704b6dbcf65082a33aec44138417c368d22144224b8a74fea",
   ".github/workflows/instaladores.yml": "1899066dfe2cee567f78cfa226c4e150843e9e9bf70ab3268ab361ad2d777922",
@@ -7,11 +7,11 @@
   "Instalar BrainOrder (Windows).bat": "9b8271c00628ce66b09f0e495f93c3d985625a918937f247ba553efd0717bf04",
   "Instalar BrainOrder.command": "5eedfb7c5d46f469bb65817b8a627f0e38e5960c6e11e140ff48db74078e5ac5",
   "LICENSE": "1f7079691b664d89c2e5a9fda91896f0ec843030644ad98f0b226e1565a37461",
-  "README.md": "b6a7a155d652c35353d35afe57d6ecfb32a85e63ab333fef2e2f8428fb98edbb",
+  "README.md": "2307ee62a708948033c7e5ea65b3068ac54a9695554a6a494f85c8396dd4e946",
   "accesos.py": "3a6c6e421e4183cab274ee2228d739937bf8285ed033e1bfed96c6f84b2313d9",
   "actualizador.py": "41ab6d3e3374878d254de32b2f04004de44d8b442b885e9181678e85f06c6593",
   "anlz_bpm.py": "7e963e2b48d4c9625c533cdf06852a109c3bfde4fea8be0c9a99a88826b72cc2",
-  "app.py": "3449a19e75bc488cafdcb1bd36c2d98f5f6fa580f41badcb86c16f32b33864e5",
+  "app.py": "99db27d1a3175772d3ff5ac9df72b4210c8a3c246654da1289a5b1de42f60fca",
   "armonia.py": "d05121ab74009c5ca6067d02249e42c4d014b419ee2277f373bae9932eb3b4c3",
   "arranque.py": "dc2544322b5c7e4a1da70f6a236612eaa162a731ac7f30959d763bad0fb4c89c",
   "audio_server.py": "b076604319eebcfdaed07952bfe098699769e68ee66665ac122e7651b3e9ee25",
@@ -29,6 +29,7 @@
   "ct/test_anlz_bpm.py": "bde47eadc5c8ac3fcb05d95ca132bfb5676cacb9813d5ec29bcaf5f709a913f8",
   "ct/test_anlz_ppth.py": "772f00f2acb1fde81f6323d2f69a783e802f37fff7f6944fe647d300d5c9efbb",
   "ct/test_avance.py": "a8c81782490b1acb08955ce2bef6c50f9f18d63acd50d1eadb8d7f78123c5410",
+  "ct/test_aviso_carpeta_vinculada.py": "69a9e301b874a26618e41f34f74ecb9c1231e24464ba6cd458aba587cf0570e4",
   "ct/test_bpm_xml.py": "9744f23a83be163359af6cbcd611f1162914274db8cc8688f74298c311ba846b",
   "ct/test_candado_archivos.py": "f3af1c3188f4ef57b3cf59d7110509e3e4d437978a04c86a4dfe5c12fd3512ba",
   "ct/test_cola_suma.py": "7d040c41c5f173c465f1420601901a6403455a057dfeb8a4a86116189213d36d",
@@ -129,11 +130,11 @@
   "sugerencias.py": "9c83dd83854673c43ad712acfe0a6b3fc407e1c60eb1910aae8ad7514ca84fd2",
   "ui.html": "8a556f1b5492f991246d70fa98cffc67ab59ac6e0e31e7e047f340527042b731",
   "unificar.py": "121c38ab6dc059c828990aee6d74d385555d85cc061e0f7612edd43bdd4a0c39",
-  "version.json": "fcd873ad5641f89a23554b9aae3a1c346b264ae907379ce12867aa272c4b8b36",
+  "version.json": "15645701bc397849f0f608dc52c3581ee34806e22d7b21960e1d5b2f4a782c05",
   "windows/abrir.cmd": "0178084b72ccf99f266d37fcf98f5786216c8961880b0ebda6611e2bb97c93dc",
   "windows/abrir.vbs": "2593304620b4bb2827bff8c7b8af17ba1d6f212798de1dc1b1dd477ab611f077"
  },
  "key": "principal",
- "signature": "fc0288a4921cdcf38f258ff88448e00bd91aaaae3d5fce1b4f2660a078785187d765b6752a9183db3505209b93e96b009145945740d9e4387a6faef1cb1a9003",
- "version": "2.60.0"
+ "signature": "6ad4c6068e948114bed1c638f8dc23bb01d99ea531a440e24f9da7d060a4975489d2467c073e06d0daa42f0f907ff66d87ef9dae60ba73674099bff6afcc6002",
+ "version": "2.60.1"
 }

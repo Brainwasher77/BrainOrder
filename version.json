@@ -1,5 +1,5 @@
 {
-  "version": "2.60.0",
-  "build": 146,
-  "notes": "«Agregar todas» de Rekordbox ya no se queda colgada, el vigilante de Rekordbox pide su turno, actualizaciones firmadas, Excel sin fórmulas escondidas, rutas con tildes iguales en todas partes y limpieza de código."
+  "version": "2.60.1",
+  "build": 147,
+  "notes": "El aviso «Canciones nuevas en…» de las carpetas vinculadas a Spotify ya no se repite: no pregunta por canciones que ya están en la playlist ni por las que ya respondiste. Las canciones que sacas de una playlist en Rekordbox van directo a su carpeta hogar."
 }

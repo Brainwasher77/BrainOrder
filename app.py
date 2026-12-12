@@ -4815,7 +4815,6 @@ class Api:
 
     def _check_linked_folders(self):
         """¿Agregaste canciones a una carpeta que importaste a Spotify? Pregunta si van a esa misma playlist."""
-        import carpetas_nuevas as CN
         from fuentes import carpetas as FC
         seen = getattr(self, "_link_seen", None)
         if seen is None:
@@ -4828,11 +4827,7 @@ class Api:
             if not os.path.isdir(ln["path"]) or ln.get("pid") in dead:
                 continue
             files = FC.audio_files(ln["path"])
-            # las que ya son de esa playlist (por ejemplo las que Organizar acaba de traer) no cuentan
-            pl = next((p for p in self._analysis() or [] if p["id"] == ln["pid"]), None)
-            mine = {CN._key(r["source"]) for r in (pl or {}).get("tracks") or [] if r.get("source")}
-            known = set(ln.get("files") or []) | mine
-            new = sorted(f for f in files if CN._key(f) not in known)
+            new = self._link_new(ln, files)
             sig = tuple(new)
             if new and seen.get(k) == sig and f"l:{k}:{len(new)}" not in self._told():
                 ready.append({"kind": "link", "path": ln["path"], "name": ln["name"], "pid": ln["pid"],
@@ -4841,6 +4836,18 @@ class Api:
             seen[k] = sig
         if ready and self._window:
             self._window.evaluate_js(f"window.onLinkedAdded && onLinkedAdded({json.dumps(ready)})")
+
+    def _link_new(self, ln, files):
+        """Canciones de la carpeta vinculada que todavía no conoces. No cuentan: las que ya respondiste antes y
+        las que ya están en la playlist de Spotify aunque su archivo viva en otra carpeta (por ejemplo una
+        canción que está en dos playlists y pasa un momento por esta carpeta antes de ir a su carpeta hogar)."""
+        import carpetas_nuevas as CN
+        pl = next((p for p in self._analysis() or [] if p["id"] == ln["pid"]), None)
+        srcs = [r["source"] for r in (pl or {}).get("tracks") or [] if r.get("source")]
+        mine = {CN._key(x) for x in srcs}
+        names = {plataforma.path_key(Path(x).name) for x in srcs}
+        known = set(ln.get("files") or []) | mine
+        return sorted(f for f in files if CN._key(f) not in known and plataforma.path_key(Path(f).name) not in names)
 
     def link_add(self, path, add=True):
         """Canciones nuevas en una carpeta vinculada: agregarlas a su playlist de Spotify (o solo tomar nota)."""
@@ -4853,9 +4860,7 @@ class Api:
             if not ln:
                 raise unificar.UnifyError("Esa carpeta ya no está vinculada a una playlist de Spotify.")
             files = FC.audio_files(ln["path"])
-            pl = next((p for p in self._analysis() or [] if p["id"] == ln["pid"]), None)
-            mine = {CN._key(r["source"]) for r in (pl or {}).get("tracks") or [] if r.get("source")}
-            new = [f for f in files if CN._key(f) not in set(ln.get("files") or []) | mine]
+            new = self._link_new(ln, files)
             out = {"name": ln["name"], "added": 0, "unresolved": []}
             do_add = bool(add and new)
             if do_add:
@@ -4878,7 +4883,9 @@ class Api:
                     cola_spotify.add({"kind": "add", "name": ln["name"], "path": ln["path"], "pid": ln["pid"], "files": new})
                     out["queued"] = {"until": spotify_api.paused_until(), "count": len(new)}
                     do_add = False
-            ln["files"] = sorted(CN._key(f) for f in files)
+            # lo que ya respondiste (Agregar o «solo en la carpeta») no se vuelve a preguntar nunca, aunque el
+            # archivo salga de la carpeta y vuelva (antes solo se recordaba lo que había en ese momento)
+            ln["files"] = sorted(set(ln.get("files") or []) | {CN._key(f) for f in files} | {CN._key(f) for f in new})
             links[CN._key(path)] = ln
             self._cfg["spotify_links"] = links
             config.save(self._cfg)
@@ -6388,9 +6395,13 @@ class Api:
     def _rb_home_for(self, f, from_pid, analysis):
         """Carpeta para un archivo que sacaste de una playlist de carpeta: la de otra playlist que lo tenga o
         «_Sin Playlist» (nunca se borra)."""
-        for p in analysis:
-            if p["id"] != from_pid and p.get("folder") and any(r.get("source") == f for r in p.get("tracks") or []):
-                return p["folder"]
+        # en TU orden de prioridad, el mismo que usa Organizar (antes: la primera de la lista; el archivo iba a
+        # parar a una carpeta y después Organizar lo mandaba a otra: pasaba por carpetas que no eran su hogar)
+        rules = reglas.get(self._cfg)
+        cands = [p for p in analysis if p["id"] != from_pid and p.get("folder") and not reglas.ignored(rules, p["id"])
+                 and any(r.get("source") == f for r in p.get("tracks") or [])]
+        for p in reglas.ordered_playlists(cands, rules):
+            return p["folder"]
         dirs = self._noplaylist_dirs()
         if dirs:
             return dirs[0]
