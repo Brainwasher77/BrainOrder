@@ -6282,7 +6282,6 @@ class Api:
         que se queda (sus cues pasan si la otra no tiene). Antes quedaba «saltada» para siempre y «Acomodar ya»
         no se iba. Si dura distinto no se toca ninguna y se pregunta (mismo_nombre). -> (ops que siguen, {origen: ruta en _duplicados}, {origen: la que se queda})"""
         keep, dup_ch, dup_of, planned, ask = [], {}, {}, set(), []
-        dupdir = Path(self._cfg["dest_root"]) / "_duplicados"
         tick = _ticker(self._progress, "Buscando repetidas por nombre", len(ops))
         for i, op in enumerate(ops, 1):
             tick(i, force=i == len(ops))

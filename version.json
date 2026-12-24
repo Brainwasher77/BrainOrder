@@ -1,5 +1,5 @@
 {
-  "version": "2.61.0",
-  "build": 148,
+  "version": "2.61.1",
+  "build": 149,
   "notes": "Organizar ya no lleva y trae miles de archivos entre carpetas: cada archivo tiene un solo hogar, y antes de una mudanza grande ves cuántos son. Las listas de revisión ya no son carpetas de música. Con el mismo nombre y otra duración te pregunta cuál se queda. En Datos incompletos puedes quitar las tildes (la ñ se queda) y poner el año en Rekordbox. En Reglas hay una revisión de tu configuración."
 }
