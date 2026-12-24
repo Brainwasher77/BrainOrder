@@ -1906,11 +1906,12 @@ function grpModeTxt(){
     ? `📂 Tus grupos son <b>carpetas</b>: la playlist pasa a la subcarpeta del grupo dentro de «${f}» en Rekordbox y su música a <code>${root}/&lt;grupo&gt;/&lt;playlist&gt;</code>. Con «/» haces una carpeta dentro de otra (ej. <i>Crossover / MGNO</i>). Las que no tienen grupo van a la carpeta <b>«${esc(S.groupsDefault||'Organizar')}»</b>. Igual en Traktor, Serato, Engine DJ y las listas M3U. Rekordbox tiene que estar cerrado; si está abierto, se hace solo al cerrarlo. Spotify no cambia (su API no deja manejar carpetas).`
     : `Los grupos solo ordenan tus playlists aquí en BrainOrder (la lista de la izquierda y al elegir una para fusionar o comparar). No cambian carpetas, Spotify ni tus programas de DJ.`;
 }
-async function groupsApply(){
-  const r = await api().groups_apply(); if(!r.ok){ taskErr(r); return; }
+async function groupsApply(ok){
+  const r = await api().groups_apply(!!ok); if(!r.ok){ taskErr(r); return; }
   if(r.analysis) setAnalysis(r.analysis); if(r.pl_groups){ S.plGroups = r.pl_groups; paintPlNav(); }
   const x = r.result || {}, rb = x.rekordbox || {}, d = x.disk || {}, msg = [];
   if(rb.moved) msg.push(`🏷 ${rb.moved} playlist(s) en la carpeta de su grupo en Rekordbox${rb.folders_removed?` (${rb.folders_removed} carpeta(s) vacía(s) quitada(s))`:''}`);
+  if(d.held) msg.push(`📂 ${d.held} archivo(s) por mudar: no se movieron sin preguntarte`);
   if(d.moved) msg.push(`📂 ${d.moved} archivo(s) mudado(s) a la carpeta de su grupo`);
   if(d.cleaned) msg.push(`🧹 ${d.cleaned} carpeta(s) vacía(s) quitada(s) de tu carpeta de playlists`);
   if(d.dups) msg.push(`🗂 ${d.dups} repetida(s) por nombre a _duplicados (en Rekordbox se unieron a la que se queda)`);
@@ -1921,6 +1922,7 @@ async function groupsApply(){
   if(x.error) msg.push(`<span style="color:var(--org)">${esc(x.error)}</span>`);
   toast(msg.length ? msg.join('<br>') + (d.op_id ? undoLink(d) : '') : '📂 Todo ya estaba en la carpeta de su grupo.');
   loadHist(); GST = null; if(S.view==='plgroups') renderMain(); grpStatusLoad();
+  if(d.held) bigMove(d.held, ()=>groupsApply(true));
 }
 // «Acomodar ya» solo cuando de verdad falta algo (2.50.3)
 let GST = null;
@@ -1939,7 +1941,7 @@ function grpStatusBox(){
   if(g.empty) parts.push(`${g.empty} carpeta(s) vacía(s) por quitar`);
   if(!parts.length && g.stale) parts.push('falta reacomodar el análisis');
   return `<div style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Falta acomodar: ${parts.join('; ')}.</span>
-    <button onclick="groupsApply()">📂 Acomodar ya</button></div>`;
+    <button onclick="bigMove(${g.files||0}, ()=>groupsApply(true))">📂 Acomodar ya</button></div>`;
 }
 window.onGroups = g => { S.plGroups = g || {}; paintPlNav(); if(S.view==='plgroups'){ renderMain(); grpStatusLoad(); } };
 async function groupsAsk(){
@@ -2087,7 +2089,7 @@ function renderCore(){
   const nf = FD.data ? FD.data.folders.filter(f=>f.new).length + (FD.data.dj||[]).length : 0;
   $('nFolders').innerHTML = FD.data ? (nf ? `<span style="color:var(--org)">${nf} nueva${nf!==1?'s':''}</span>` : (FD.data.folders.length || '–')) : '–';
   $('nPct').textContent = (a && globalStats().songs) ? globalStats().pct + '%' : '–';
-  const rr = S.rules||{}; const nr = (rr.exclude_dirs||[]).length + (rr.exclude_patterns||[]).length + Object.values(rr.playlist_mode||{}).filter(v=>v==='ignorar').length;
+  const rr = S.rules||{}; const nr = (rr.exclude_dirs||[]).length + (rr.exclude_patterns||[]).length + Object.values(rr.playlist_mode||{}).filter(v=>v==='ignorar'||v==='lista').length;
   $('nRules').textContent = nr ? nr : '–';
   if($('nSug')) $('nSug').textContent = SG.data ? (SG.data.suggestions.length || '0') : '–';
   if($('nMeta')) $('nMeta').innerHTML = MD.data ? (MD.data.rows.filter(x=>x.problems.some(p=>p!=='género')).length ? `<span style="color:var(--org)">${MD.data.rows.filter(x=>x.problems.some(p=>p!=='género')).length}</span>` : '0') : '–';
@@ -2780,7 +2782,7 @@ async function colReset(ev, c){ ev.preventDefault(); ev.stopPropagation(); const
   await savePref('col_w', w); renderTable(); }
 async function tcSave(){ const v = [...document.querySelectorAll('.tcx')].filter(c=>c.checked).map(c=>c.value); closeModal(); await savePref('track_cols', v); renderTable(); }
 function sortBy(c){ if(SO.col===c) SO.dir=-SO.dir; else { SO.col=c; SO.dir=1; } renderTable(); }
-function show(v){ if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
+function show(v){ if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
 
 // ---------- juntar toda tu música en tu carpeta de playlists (2.50.0) ----------
 let GA = {data:null, sel:new Set(), loading:false};
@@ -3193,7 +3195,7 @@ function mirrorBox(){
     <span><b>📂 Mis carpetas igual que en Rekordbox</b><br><span class="art">Si dentro de «${esc(S.settings.rekordbox_folder)}» en Rekordbox metes tus playlists en subcarpetas (por ejemplo <i>Techno › Hard</i>), en tu carpeta de música quedan igual: <code>${esc((S.settings.dest_root||'').split(/[\\/]/).pop())}/Techno/Hard/…</code>. Las subcarpetas son solo para agrupar: no cuentan como una playlist con todo lo de adentro. Cada canción vive en una sola carpeta (sin copias). Se hace al Organizar (con Rekordbox cerrado).</span></span></label>
     ${m.on ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">${m.nested ? `${m.nested} playlist(s) en subcarpetas de Rekordbox. ` : 'Todavía no tienes playlists en subcarpetas de Rekordbox. '}
       ${pend ? `<b>${pend}</b> por mudar (${m.files} archivo(s)): ${m.items.slice(0,3).map(x=>esc(x.name)).join(', ')}${pend>3?'…':''}` : (m.stale ? 'Falta reacomodar el análisis.' : '✅ Tu carpeta ya está como Rekordbox.')}</span>
-      ${pend || m.stale ? `<button ${running('rb_mirror')?'disabled':''} onclick="mirrorRun()">${running('rb_mirror')?'Ordenando…':'Ordenar ya'}</button>` : ''}</div>` : ''}</div>`;
+      ${pend || m.stale ? `<button ${running('rb_mirror')?'disabled':''} onclick="bigMove(${m.files||0}, mirrorRun)">${running('rb_mirror')?'Ordenando…':'Ordenar ya'}</button>` : ''}</div>` : ''}</div>`;
 }
 async function mirrorSet(on){ await api().rb_mirror_set(on); toast(on ? '📂 Tus carpetas van a quedar como en Rekordbox (al Organizar o con «Ordenar ya»).' : 'Listo: las carpetas se quedan sueltas, una por playlist.'); rbLoad(); }
 async function mirrorRun(){ setTimeout(()=>{ if(S.view==='rbchg') render(); }, 150); const r = await api().rb_mirror_run(); if(!r.ok){ taskErr(r); return; }
@@ -3201,6 +3203,7 @@ async function mirrorRun(){ setTimeout(()=>{ if(S.view==='rbchg') render(); }, 1
   toast(r.result ? '📂 ' + mirrorMsg(r.result).replace(/^<br>📂 /, '') + undoLink(r.result) : '📂 Tu carpeta ya estaba como Rekordbox.'); rbLoad(); }
 function mirrorMsg(x){
   if(!x) return '';
+  if(x.held) return `<br><span style="color:var(--org)">📂 Hay ${x.held} archivo(s) por mudar de carpeta: no los moví sin preguntarte. <a class="lnk" onclick="show('rbchg')">Revisar</a></span>`;
   if(x.error) return `<br><span style="color:var(--org)">📂 Carpetas como en Rekordbox: ${esc(x.error)}</span>`;
   return `<br>📂 Carpetas como en Rekordbox: <b>${x.playlists}</b> playlist(s) a su subcarpeta (${x.moved} archivo(s))${(x.skipped||[]).length?`, ${x.skipped.length} no se movieron porque ya había un archivo con ese nombre`:''}.`;
 }
@@ -3891,10 +3894,52 @@ function gKey(el, ev){
     if(ev.key !== 'Tab') ev.preventDefault();
   } else if(ev.key === 'Enter' && el.id === 'mdG'){ ev.preventDefault(); mdGenre(); }
 }
+// ---------- sin tildes, con ñ (2.61.0) ----------
+let TL = null;
+async function tlScan(){ setTimeout(()=>{ if(S.view==='meta') renderMain(); },120); const r = await api().tildes_scan(); if(!r.ok){ taskErr(r); renderMain(); return; } TL = r; if(S.view==='meta') renderMain(); }
+function tlBox(){
+  const b = running('tildes_scan')||running('tildes_apply');
+  let t = `<b>🔤 Títulos y artistas sin tildes</b><div class="art" style="margin:4px 0 10px">Para encontrarlas en Rekordbox sin escribir la tilde exacta: «Héctor» queda «Hector». <b>La ñ se queda.</b> Cambia tus programas de DJ y las etiquetas; los nombres de archivo no se tocan.</div>`;
+  if(b) t += `<button disabled>${running('tildes_apply')?'Quitando tildes…':'Buscando tildes…'}</button>`;
+  else if(!TL) t += `<button onclick="tlScan()">Ver cuántas hay</button>`;
+  else {
+    const open = TL.programs.filter(p=>p.running).map(p=>p.label);
+    t += TL.songs ? `<div><b>${TL.songs}</b> canciones con tilde. ${TL.programs.map(p=>`${esc(p.label)}: ${p.error?`<span style="color:var(--org)">${esc(p.error)}</span>`:p.count}`).join(' · ')} · Archivos: ${TL.files}</div>
+      <div class="art" style="margin:8px 0">${TL.sample.map(x=>`${esc(x.old)} → <b>${esc(x.new)}</b>`).join('<br>')}</div>
+      <label style="display:flex;gap:8px;margin:8px 0;cursor:pointer"><input type="checkbox" id="tlAuto" checked> Hacerlo también con la música nueva, al Organizar</label>
+      ${open.length?`<div style="color:var(--org);margin-bottom:8px">⚠️ Cierra ${open.map(esc).join(', ')} antes de seguir.</div>`:''}<button class="primary" onclick="tlGo()">Quitar tildes de ${TL.songs} canciones</button>`
+      : `<div style="color:var(--ok)">✅ Ningún título ni artista tiene tildes.</div><label style="display:flex;gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" ${TL.auto?'checked':''} onchange="TL.auto=this.checked;api().tildes_auto(this.checked)"> Hacerlo también con la música nueva, al Organizar</label>`;
+  }
+  return `<div class="box" style="margin-bottom:16px">${t}</div>`;
+}
+let YR = null;
+async function yrScan(){ setTimeout(()=>{ if(S.view==='meta') renderMain(); },120); const r = await api().years_scan(); if(!r.ok){ taskErr(r); renderMain(); return; } YR = r; if(S.view==='meta') renderMain(); }
+function yrBox(){
+  if(!((S.destinations||{}).rekordbox||{enabled:true}).enabled) return '';
+  let t = `<b>📅 Año en Rekordbox</b><div class="art" style="margin:4px 0 10px">Copia el año que ya traen tus archivos a las canciones que lo tienen vacío en Rekordbox. No cambia los que ya tienen ni toca los archivos.</div>`;
+  if(running('years_scan')||running('years_apply')) t += `<button disabled>${running('years_apply')?'Poniendo el año…':'Leyendo tus archivos…'}</button>`;
+  else if(!YR) t += `<button onclick="yrScan()">Ver cuántas faltan</button>`;
+  else if(!YR.count) t += `<div style="color:var(--ok)">✅ Rekordbox ya tiene el año de todas las que lo traen.</div>${YR.empty?`<div class="art">${YR.empty} no traen año en el archivo o no encontré el archivo.</div>`:''}`;
+  else t += `<div><b>${YR.count}</b> canciones por completar, de ${YR.empty} sin año.</div><div class="art" style="margin:8px 0">${YR.sample.map(x=>`${esc(x.name)} → <b>${x.year}</b>`).join('<br>')}<br>Es el año de la edición que bajaste: un recopilado o remaster puede traer uno más nuevo que el original.</div>
+    ${YR.running?'<div style="color:var(--org);margin-bottom:8px">⚠️ Cierra Rekordbox antes de seguir.</div>':''}<button class="primary" onclick="yrGo()">Poner el año a ${YR.count} canciones</button>`;
+  return `<div class="box" style="margin-bottom:16px">${t}</div>`;
+}
+async function yrGo(){
+  setTimeout(()=>{ if(S.view==='meta') renderMain(); },120);
+  const r = await api().years_apply(); if(!r.ok){ taskErr(r); renderMain(); return; }
+  loadHist(); YR = null; if(S.view==='meta') renderMain();
+  toast(`📅 <b>${r.count}</b> canciones con su año en Rekordbox. A la música nueva se le pone al Organizar.` + undoLink(r));
+}
+async function tlGo(){
+  const auto = $('tlAuto').checked; setTimeout(()=>{ if(S.view==='meta') renderMain(); },120);
+  const r = await api().tildes_apply(auto); if(!r.ok){ taskErr(r); renderMain(); return; }
+  await applyAnalysis(r); loadHist(); TL = null; if(S.view==='meta') renderMain();
+  toast(`🔤 <b>${r.songs}</b> canciones sin tildes (la ñ se quedó).${r.errors.length?`<br><span style="color:var(--org)">${r.errors.slice(0,3).map(esc).join('<br>')}</span>`:''}` + undoLink(r), !!r.errors.length);
+}
 function mdView(){
   const busy = MD.loading || running('meta_scan');
   const head = `<div class="vhead"><h2>Datos incompletos</h2><span class="sub">Canciones con artista desconocido, sin título, sin género o con un nombre de archivo que no es «Artista - Título» (así BrainOrder no las reconoce bien). Revisa la propuesta, corrígela si hace falta y dale <b>Arreglar</b>: los datos se escriben en el archivo y, si marcas «renombrar», el archivo pasa a llamarse «Artista - Título». Se corrigen tus programas de DJ y se puede deshacer en Historial.</span>
-    <div class="sp"><button onclick="mdLoad()" ${busy?'disabled':''}>${busy?'Revisando…':'⟳ Revisar'}</button></div></div>`;
+    <div class="sp"><button onclick="mdLoad()" ${busy?'disabled':''}>${busy?'Revisando…':'⟳ Revisar'}</button></div></div>` + tlBox() + yrBox();
   if(!MD.data) return head + `<div class="empty"><p>${busy?'Revisando las etiquetas de tu música (la primera vez tarda un poco)…':'Dale a Revisar.'}</p></div>`;
   const d = MD.data, rows = mdVisible();
   if(!d.rows.length) return head + `<div class="empty"><h3>Todas tus canciones tienen sus datos completos 🎉</h3><p>Revisé ${d.total}.</p></div>`;
@@ -4177,7 +4222,7 @@ function dupSum(){ const s = dupSel(), el = $('dupSum'), b = $('dupGo');
 function dupsView(){
   const sc = DUP.scan, busyScan = running('dup_scan');
   const head = `<div class="vhead"><h2>Duplicados</h2><span class="sub">Archivos repetidos en toda tu música: carpetas de playlists, descargas y las demás carpetas de Ajustes (respetando tus exclusiones).</span>
-    <div class="sp"><button class="primary" ${busyScan?'disabled':''} onclick="dupScan()">${busyScan?'Buscando…':'🔍 '+(sc?'Volver a buscar':'Buscar duplicados')}</button></div></div>`;
+    <div class="sp"><button class="primary" ${busyScan?'disabled':''} onclick="dupScan()">${busyScan?'Buscando…':'🔍 '+(sc?'Volver a buscar':'Buscar duplicados')}</button></div></div>` + ncBox();
   if(!sc) return head + `<div class="empty"><h3>Busca archivos repetidos</h3><p>Encuentra <b>copias idénticas</b> (aunque tengan otro nombre) y la <b>misma canción</b> en otro formato o calidad.
     Te sugiero cuál conservar —el que tiene cues en Rekordbox, el analizado con Mixed In Key, el de mejor calidad— y tú decides. Nada se borra: lo que apartes va a <code>_duplicados</code> y se puede deshacer.</p></div>`;
   const groups = dupGroups(), nI = sc.groups.filter(g=>g.kind==='identicos').length, nC = sc.groups.length - nI;
@@ -4301,6 +4346,7 @@ function rulesView(){
   return `<div class="rules"><h2 style="margin-top:0">Reglas</h2>
   <p class="hint" style="margin-top:-6px">Tus reglas para ordenar la música. Nada se mueve al guardar: solo cambia cómo se calcula qué te falta y dónde va cada canción.</p>
 
+  ${rvBox()}
   <section><h3>🚫 Exclusiones</h3>
     <p class="hint">Lo excluido nunca se lee, se mueve, se cuenta ni se toca en Rekordbox. Sirve para samples, stems, sets grabados, packs…</p>
     <div style="font-weight:600;margin-bottom:6px">Carpetas</div>
@@ -4318,14 +4364,14 @@ function rulesView(){
   </section>
 
   <section><h3>🏠 Prioridad de playlists</h3>
-    <p class="hint">Cuando una canción está en varias playlists, su archivo vive en la carpeta de la <b>primera</b> de esta lista. Arrastra o usa las flechas. «Ignorar» la saca de todo.</p>
-    ${order.length ? order.map((id,k)=>{ const ign=(r.playlist_mode[id]==='ignorar'); return `<div class="prow${ign?' ign':''}" draggable="true" data-k="${k}"
+    <p class="hint">Cuando una canción está en varias playlists, su archivo vive en la carpeta de la <b>primera</b> de esta lista. Arrastra o usa las flechas. «Solo lista»: se sincroniza igual, pero nunca es la carpeta de una canción (para favoritas, Shazam o listas de revisión). «Ignorar» la saca de todo.</p>
+    ${order.length ? order.map((id,k)=>{ const ign=(r.playlist_mode[id]==='ignorar'), li=!ign&&(r.playlist_mode[id]==='lista'||(!r.playlist_mode[id]&&((S.analysis||[]).find(x=>x.id===id)||{}).list_only)); return `<div class="prow${ign?' ign':''}" draggable="true" data-k="${k}"
         ondragstart="RL.drag=${k};this.classList.add('drag')" ondragend="this.classList.remove('drag')"
         ondragover="event.preventDefault()" ondrop="event.preventDefault();rlMove(RL.drag,${k})">
         <span class="hd">⋮⋮</span><span class="ix mono">${k+1}</span><span class="nm">${esc(plName(id))}</span>
         <button class="ghost ib sq" onclick="rlMove(${k},${k-1})" ${k===0?'disabled':''} title="Subir">${IC.up}</button>
         <button class="ghost ib sq" onclick="rlMove(${k},${k+1})" ${k===order.length-1?'disabled':''} title="Bajar">${IC.down}</button>
-        <select onchange="rlMode(${jsq(id)},this.value)"><option value="organizar"${ign?'':' selected'}>Organizar</option><option value="ignorar"${ign?' selected':''}>Ignorar</option></select></div>`; }).join('')
+        <select onchange="rlMode(${jsq(id)},this.value)"><option value="organizar"${ign||li?'':' selected'}>Organizar</option><option value="lista"${li?' selected':''}>Solo lista</option><option value="ignorar"${ign?' selected':''}>Ignorar</option></select></div>`; }).join('')
       : '<div class="hint">Carga tus playlists (⟳ en la barra lateral) para ordenarlas.</div>'}
   </section>
 
@@ -4354,7 +4400,55 @@ function rlPreviewHtml(pv){
 async function rlAddDir(){ const p = await api().pick_folder(S.settings.dest_root); if(p && !RL.r.exclude_dirs.includes(p)){ RL.r.exclude_dirs.push(p); rlDirty(); render(); } }
 function rlDelDir(k){ RL.r.exclude_dirs.splice(k,1); rlDirty(); render(); }
 function rlMove(a,b){ const o=RL.r.playlist_order; if(a==null||b<0||b>=o.length||a===b) return; const [x]=o.splice(a,1); o.splice(b,0,x); rlDirty(); render(); }
-function rlMode(id,v){ if(v==='ignorar') RL.r.playlist_mode[id]='ignorar'; else delete RL.r.playlist_mode[id]; rlDirty(); render(); }
+function rlMode(id,v){ RL.r.playlist_mode[id]=v; rlDirty(); render(); }
+// ---------- revisión de la configuración (2.61.0) ----------
+let RV = null;
+async function rvLoad(){ try{ const r = await api().config_review(); RV = r.ok ? r.tips : null; }catch(e){ RV = null; } if(S.view==='rules') render(); }
+function rvBox(){
+  if(!RV) return '';
+  if(!RV.length) return `<section><h3>🩺 Revisión</h3><p class="hint" style="margin:0">✅ Tu configuración no tiene nada raro.</p></section>`;
+  return `<section><h3>🩺 Revisión de tu configuración</h3><p class="hint">Ajustes que vale la pena corregir. Marca los que quieras: aplicar no mueve ningún archivo.</p>
+    ${RV.map((t,i)=>`<div style="margin:0 0 12px"><label style="display:flex;gap:10px;cursor:pointer"><input type="checkbox" class="rvc" data-i="${i}" ${t.on?'checked':''} onchange="document.querySelectorAll('.rvp[data-i=&quot;${i}&quot;]').forEach(c=>c.checked=this.checked)"><span><b>${esc(t.title)}</b><br><span class="hint" style="margin:0">${esc(t.why)}</span></span></label>
+      ${(t.pids||[]).length?`<div style="margin:6px 0 0 28px;max-height:190px;overflow:auto">${t.names.map((n,k)=>`<label style="display:block;margin:2px 0"><input type="checkbox" class="rvp" data-i="${i}" data-k="${k}" ${t.on?'checked':''} onchange="rvSync(${i})"> ${esc(n)}</label>`).join('')}</div>`:''}</div>`).join('')}
+    <button class="primary" ${running('config_review')||(RL&&RL.dirty)?'disabled':''} onclick="rvApply()">Aplicar lo marcado</button>${RL&&RL.dirty?' <span class="hint" style="margin:0">Guarda o descarta antes tus cambios de abajo.</span>':''}</section>`;
+}
+function rvSync(i){ document.querySelector(`.rvc[data-i="${i}"]`).checked = !!document.querySelector(`.rvp[data-i="${i}"]:checked`); }
+async function rvApply(){
+  const ch = {};
+  document.querySelectorAll('.rvc:checked').forEach(c=>{ const t = RV[+c.dataset.i];
+    ch[t.id] = (t.pids||[]).length ? [...document.querySelectorAll(`.rvp[data-i="${c.dataset.i}"]:checked`)].map(x=>t.pids[+x.dataset.k]) : true; });
+  if(!Object.keys(ch).length){ toast('Marca algo para aplicar.', true); return; }
+  const r = await api().config_review_apply(ch); if(!r.ok){ taskErr(r); return; }
+  S.rules = r.rules; await applyAnalysis(r); rulesInit(); render(); rvLoad();
+  toast('✅ Configuración corregida. Tus archivos no se movieron: eso lo decides al Organizar.');
+}
+// ---------- mismo nombre, otra duración (2.61.0) ----------
+let NC = {items:null, pick:{}};
+async function ncLoad(){ try{ const r = await api().name_conflicts(); NC.items = r.ok ? r.items : null; }catch(e){ NC.items = null; } if(S.view==='dups') render(); }
+function ncBox(){
+  const L = NC.items||[]; if(!L.length) return '';
+  const side = (x,t) => `<div style="flex:1;min-width:220px"><div class="art">${t}</div><b class="mono">${x.seconds?mmss(x.seconds):'duración desconocida'}</b> <span class="art">${esc(x.ext.toUpperCase())} · ${mb(x.size)}</span><div class="art" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis" onclick="reveal(${jsq(x.path)})">📁 ${esc(x.folder)}</div></div>`;
+  return `<div class="box warn" style="margin-bottom:14px"><b>${L.length}</b> con el mismo nombre y distinta duración. No moví ninguna: elige qué hacer.
+    <div style="max-height:420px;overflow:auto;margin-top:10px">${L.slice(0,200).map((c,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><b>${esc(c.name)}</b>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">${side(c.other,'La que ya está')}${side(c.src,'La que llega')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${[['other','Dejar la que ya está'],['src','Dejar la que llega'],['both','Son versiones distintas: las dos']].map(([k,t])=>`<button class="${NC.pick[c.src.path]===k?'primary':'ghost'}" onclick="ncPick(${i},'${k}')">${t}</button>`).join('')}</div></div>`).join('')}</div>
+    <div class="actions"><button class="warn" ${running('name_resolve')||!Object.keys(NC.pick).length?'disabled':''} onclick="ncGo()">Aplicar ${Object.keys(NC.pick).length||''}</button></div>
+    <div class="art">La que no se queda va a _duplicados y se puede deshacer en Historial.</div></div>`;
+}
+function ncPick(i,k){ const p = NC.items[i].src.path; if(NC.pick[p]===k) delete NC.pick[p]; else NC.pick[p]=k; render(); }
+async function ncGo(){
+  const r = await api().name_resolve(Object.entries(NC.pick).map(([src,d])=>({src, do:d}))); if(!r.ok){ taskErr(r); return; }
+  NC.pick = {}; await applyAnalysis(r); loadHist(); await ncLoad(); render();
+  const x = r.result, n = x.both + x.other + x.src;
+  toast(`✅ ${n} resuelta${n!==1?'s':''}.` + (x.errors.length?`<br><span style="color:var(--org)">${x.errors.slice(0,3).map(esc).join('<br>')}</span>`:''), !!x.errors.length);
+}
+// Mudanza grande: siempre se muestra cuántos archivos son antes de mover (2.61.0)
+function bigMove(n, go){
+  if(!(n > 50)) return go();
+  bigMove.go = go;
+  modal(`<h3>Se van a mudar ${n} archivos</h3><p>Pasan a la carpeta que les toca según tus grupos y tu prioridad. Rekordbox y tus otros programas quedan apuntando al lugar nuevo, y se puede deshacer en <b>Historial</b>.</p>
+    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="warn" onclick="closeModal();bigMove.go()">Mudar ${n} archivos</button></div>`);
+}
 function rlFmt(k,d){ const o=RL.r.format_order, j=k+d; [o[k],o[j]]=[o[j],o[k]]; rlDirty(); render(); }
 function rlDefaults(){ RL.r = {exclude_dirs:[], exclude_patterns:[], min_seconds:0, dur_tol_s:6, dur_tol_pct:3,
   format_order:['aiff','wav','flac','m4a','mp3'], playlist_order:rlOrder([]), playlist_mode:{}}; rlDirty(); render(); }
@@ -4456,8 +4550,9 @@ async function askOrganize(pid){
 // ---------- organizar general: lo que coincide + lo que no coincide con ninguna playlist ----------
 let OX = {st:null, groups:new Set(), loose:new Set(), dest:null};
 async function askOrganizeAll(){
-  const [st, ib] = await Promise.all([api().get_state(S.rev ?? null), api().inbox_status()]);
-  OX = {st, ib, groups:new Set(), loose:new Set(), dest:null};
+  const [st, ib, mi] = await Promise.all([api().get_state(S.rev ?? null), api().inbox_status(), api().rb_mirror_info().catch(()=>null)]);
+  const mv = mi && mi.ok && mi.on ? mi.files : 0;
+  OX = {st, ib, mv, mirror: mv > 0 && mv <= 50, mitems:(mi&&mi.items)||[], groups:new Set(), loose:new Set(), dest:null};
   S.inboxCount = ib.count; render();
   const rows = toOrganize(), dups = dupList(), dests = new Set(rows.map(r=>r.dest_dir)).size;
   const unmatched = ib.groups.reduce((a,g)=>a+g.count,0) + ib.loose.length;
@@ -4488,6 +4583,8 @@ async function askOrganizeAll(){
           <span style="margin-left:auto;display:flex;gap:6px"><button class="ghost" onclick="oxAllLoose(true)">Todos</button><button class="ghost" onclick="oxAllLoose(false)">Ninguno</button></span></div>
         <div style="max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px">${ib.loose.map(f=>`<label class="oxrow" style="padding:5px 10px"><input type="checkbox" class="oxl" data-f="${esc(f)}" onchange="this.checked?OX.loose.add(this.dataset.f):OX.loose.delete(this.dataset.f);oxSum()"> <span>${esc(base(f))}</span></label>`).join('')}</div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><button onclick="oxPickDest()">📁 Carpeta para los marcados…</button><span class="art" id="oxDest">sin elegir</span></div>`:''}`:''}
+    ${mv?`<label class="box${mv>50?' warn':''}" style="display:flex;gap:10px;cursor:pointer;margin-top:12px"><input type="checkbox" ${OX.mirror?'checked':''} onchange="OX.mirror=this.checked;oxSum()"><span>📂 Mudar también <b>${mv}</b> archivo${mv!==1?'s':''} que ya tienes, a la carpeta que les toca.
+      <span class="art"><br>${OX.mitems.slice(0,4).map(x=>`${esc(x.name)} (${x.files})`).join(' · ')}${OX.mitems.length>4?' …':''}${mv>50?'<br>Son muchos: márcalo solo si quieres hacer la mudanza ahora.':''}</span></span></label>`:''}
     ${djChecks(st, null)}
     <div class="actions"><span id="oxSum" class="art" style="margin-right:auto;align-self:center"></span><button onclick="closeModal()">Cancelar</button><button class="warn" id="oxGo" onclick="organize()">Organizar</button></div>`);
   oxSum();
@@ -4511,13 +4608,13 @@ function oxSum(){
   const rows = toOrganize().length + dupList().length;
   const g = OX.ib ? OX.ib.groups.filter(x=>OX.groups.has(x.name)).reduce((a,x)=>a+x.count,0) : 0;
   const l = OX.dest ? OX.loose.size : 0;
-  const n = rows + g + l, el = $('oxSum'), b = $('oxGo');
+  const n = rows + g + l + (OX.mirror ? OX.mv : 0), el = $('oxSum'), b = $('oxGo');
   if(el) el.innerHTML = n ? `Se moverán <b>${n}</b> archivo${n!==1?'s':''}` + (OX.loose.size && !OX.dest ? ' · <span style="color:var(--org)">elige carpeta para los sueltos</span>' : '') : 'Marca algo para mover';
   if(b) b.disabled = !n;
 }
 async function organize(){
   const rb = [...document.querySelectorAll('input.djchk')].filter(c=>c.checked).map(c=>c.dataset.k);
-  const extra = orgPid ? null : {groups:[...OX.groups], files: OX.dest ? [...OX.loose].map(f=>({src:f, dest:OX.dest})) : []};
+  const extra = orgPid ? null : {mirror:!!OX.mirror, groups:[...OX.groups], files: OX.dest ? [...OX.loose].map(f=>({src:f, dest:OX.dest})) : []};
   const pid = orgPid;
   closeModal();
   const r = await api().organize(rb, pid, extra);
@@ -4527,6 +4624,7 @@ async function organize(){
   render();
   const f = r.files; let msg = `<b>${f.moved}</b> movidas a su carpeta, ${f.duplicates} repetidas apartadas en _duplicados`;
   if((f.kept_similar||[]).length) msg += `<br>🛟 ${f.kept_similar.length} se parecían a una que ya tienes pero duran distinto: <b>no</b> se apartaron (se guardan las dos).`;
+  if(f.ask) msg += `<br><span style="color:var(--org)">❓ ${f.ask} tienen el mismo nombre que otra pero duran distinto: <a class="lnk" onclick="show('dups')">decide cuál se queda</a>.</span>`;
   if(r.extra) msg += `<br><b>${r.extra.moved}</b> sin playlist movidas a la carpeta elegida` + (r.extra.duplicates?`, ${r.extra.duplicates} ya existían (a _duplicados)`:'');
   if(f.errors.length) msg += `, <span style="color:var(--miss)">${f.errors.length} errores</span>`;
   msg += folderRenMsg(r.folder_rename) + mirrorMsg(r.mirror) + djSummary(r.dj);
@@ -4537,6 +4635,7 @@ async function organize(){
   Object.values(r.dj||{}).forEach(x=>{ const s_ = x.stats||{};
     if(s_.mik) msg += `<br>🎹 ${esc(x.label)}: datos de Mixed In Key en ${s_.mik} canciones${s_.mik_cues?` (${s_.mik_cues} con hot cues)`:''}.`;
     if(s_.mik_error) msg += `<br><span style="color:var(--org)">Mixed In Key → ${esc(x.label)}: ${esc(s_.mik_error)}</span>`; });
+  if((r.names||{}).songs) msg += `<br>🔤 ${r.names.songs} canción(es) nueva(s) sin tildes.`;
   if(skipped.length) msg += `<br><span style="color:var(--org)">En Rekordbox no toqué ${skipped.map(esc).join(', ')}: tienen cambios tuyos.</span> <a class="lnk" onclick="show('rbchg')">Revisar</a>`;
   msg += undoLink(r); loadHist(); rbLoad();
   toast(msg, Object.values(r.dj||{}).some(x=>x.error));

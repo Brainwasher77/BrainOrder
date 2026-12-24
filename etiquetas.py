@@ -115,6 +115,18 @@ def read(path):
     return d
 
 
+def several(path, field):
+    """Los valores sueltos de un campo con varios (dos artistas en un FLAC), o None si tiene uno."""
+    try:
+        f = _easy(path)
+        if f is None or f.tags is None or _is_raw_id3(f.tags):
+            return None
+        v = f.tags.get(field)
+        return [str(x) for x in v] if isinstance(v, list) and len(v) > 1 else None
+    except Exception:
+        return None
+
+
 def write(path, values):
     """Escribe en el archivo solo los campos que vienen en values. -> lo que había antes (para deshacer)."""
     old = read_raw(path)
@@ -128,7 +140,7 @@ def write(path, values):
             if k not in FIELDS:
                 continue
             if v:
-                f.tags[k] = [v]
+                f.tags[k] = list(v) if isinstance(v, (list, tuple)) else [v]
             elif k in f.tags:
                 del f.tags[k]
     else:
@@ -140,7 +152,7 @@ def write(path, values):
             frame = cls[k].__name__
             f.tags.delall(frame)
             if v:
-                f.tags.add(cls[k](encoding=3, text=[v]))
+                f.tags.add(cls[k](encoding=3, text=list(v) if isinstance(v, (list, tuple)) else [v]))
     # ID3 2.3 se guarda como 2.3 (así lo dejan Mixed In Key y varios programas de DJ; no se cambia de versión)
     id3 = f.tags if _is_raw_id3(f.tags) else getattr(f.tags, "_EasyID3__id3", None)
     if id3 is not None and tuple(getattr(id3, "version", (2, 4, 0)))[:2] == (2, 3):

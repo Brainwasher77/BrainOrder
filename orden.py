@@ -108,6 +108,11 @@ def write_lists(analysis, order_label="la plataforma", only=None):
     """Escribe (o actualiza) la lista ordenada en la carpeta de cada playlist. Solo si cambió; quita las
     listas viejas de BrainOrder que quedaron en esa carpeta con otro nombre. -> cuántas escribió"""
     n = 0
+    # una carpeta que comparten dos playlists guarda las dos listas (antes cada una borraba la de la otra)
+    current = {}
+    for pl in analysis or []:
+        if pl.get("folder") and not pl.get("list_only"):
+            current.setdefault(_k(pl["folder"]), set()).add(list_name(pl["name"]).casefold())
     for pl in analysis or []:
         if only is not None and pl["id"] not in only:
             continue
@@ -119,9 +124,10 @@ def write_lists(analysis, order_label="la plataforma", only=None):
         target = Path(folder) / list_name(pl["name"])
         try:
             for old in Path(folder).glob("_*.m3u8"):
-                if old.name != target.name and is_ours(old):
+                if old.name != target.name and is_ours(old) and \
+                        old.name.casefold() not in current.get(_k(folder), set()):
                     old.unlink()
-            if txt.count("\n") <= 3:  # sin canciones en la carpeta: no hace falta lista
+            if txt.count("\n") <= 3 or pl.get("list_only"):  # sin canciones en la carpeta: no hace falta lista
                 if target.exists() and is_ours(target):
                     target.unlink()
                 continue

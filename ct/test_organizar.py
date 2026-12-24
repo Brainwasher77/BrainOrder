@@ -107,7 +107,7 @@ BL = TMP / "BL"
 (BL / "Techno" / "Acid").mkdir(parents=True)
 (BL / "Acid").mkdir(parents=True)
 (BL / "Techno" / "Acid" / "uno.mp3").write_bytes(b"queda")
-(BL / "Acid" / "uno.mp3").write_bytes(b"llega")
+(BL / "Acid" / "uno.mp3").write_bytes(b"queda")  # la misma grabación (copia exacta)
 (BL / "Acid" / "dos.mp3").write_bytes(b"dos")
 A = [v for v in vars(app).values() if isinstance(v, type) and hasattr(v, "_dups_out")][0]
 o = A.__new__(A)
@@ -119,9 +119,15 @@ app.destinos.DESTINATIONS["rekordbox"].available = lambda cfg: False
 ops = [(str(BL / "Acid" / "uno.mp3"), str(BL / "Techno" / "Acid")), (str(BL / "Acid" / "dos.mp3"), str(BL / "Techno" / "Acid"))]
 keep, ch, dup_of = o._dups_out(ops)
 assert keep == [ops[1]] and dup_of == {ops[0][0]: str(BL / "Techno" / "Acid" / "uno.mp3")}, (keep, dup_of)
-assert ch[ops[0][0]] == str(BL / "_duplicados" / "Acid" / "uno.mp3") and Path(ch[ops[0][0]]).read_bytes() == b"llega"
+assert ch[ops[0][0]] == str(BL / "_duplicados" / "Acid" / "uno.mp3") and Path(ch[ops[0][0]]).read_bytes() == b"queda"
 assert (BL / "Techno" / "Acid" / "uno.mp3").read_bytes() == b"queda" and FIX == [({}, dup_of)]
 print("repetidas ok")
+# mismo nombre pero otra grabación: no se mueve ninguna y queda por decidir (2.61.0)
+(BL / "Acid" / "uno.mp3").write_bytes(b"otra version")
+keep, ch, dup_of = o._dups_out(ops[:1])
+assert (keep, ch, dup_of) == ([], {}, {}) and (BL / "Acid" / "uno.mp3").read_bytes() == b"otra version"
+assert o._cfg["name_conflicts"] == [{"src": ops[0][0], "other": str(BL / "Techno" / "Acid" / "uno.mp3")}]
+print("mismo nombre ok")
 print("OK")
 
 # ------------------------------------------------ carpetas vacías de la estructura vieja

@@ -18,9 +18,10 @@ from datetime import datetime
 from pathlib import Path
 
 import biblioteca as b
+import mismo_nombre
 import reglas
 from config import AUDIO_EXT, log
-from plataforma import free_name, identical, is_dup_dir, native, safe_move, same_file, path_key
+from plataforma import free_name, identical, is_dup_dir, native, safe_move, same_file, same_recording, path_key
 
 DUP_DIR = "_duplicados"
 JUNK = {".DS_Store", "Thumbs.db", "desktop.ini"}
@@ -192,10 +193,15 @@ def plan(cfg, analysis=None, progress=None):
             return False
     mergeable = [d for d in subdirs if counts[str(d)] and leaf(d)]
     groups, used = [], set()
+    # dos playlists distintas con nombre parecido («Tech House» y «Tech House ☀️») no son una carpeta repetida
+    owned = {path_key(p["folder"]) for p in analysis or [] if p.get("folder")}
     for d in mergeable:
         if str(d) in used:
             continue
         g = [x for x in mergeable if str(x) not in used and b.similar_folders(d.name, x.name)]
+        mine = [x for x in g if path_key(str(x)) in owned]
+        if len(mine) > 1:
+            g = [x for x in g if x not in mine[1:]] if d not in mine[1:] else [d]
         if len(g) > 1:
             used.update(str(x) for x in g)
             groups.append(g)
@@ -414,10 +420,12 @@ def apply(pl, cfg, merge_ids, dup_ids, remove_empty, progress=None):
                     if dst.exists():
                         if same_file(p, dst):
                             continue  # es el mismo archivo (otro camino): nada que juntar
-                        if p.suffix.lower() in AUDIO_EXT and identical(p, dst):
-                            retire(p, str(dst))  # copia exacta: se aparta
+                        if p.suffix.lower() in AUDIO_EXT and (identical(p, dst) or same_recording(p, dst)):
+                            retire(p, str(dst))  # la misma grabación: se aparta
                             continue
-                        dst = free_name(dst)  # mismo nombre pero OTRO archivo: se conservan los dos
+                        # mismo nombre pero OTRA versión: se conservan las dos, con su duración en el nombre
+                        dst = target / mismo_nombre.both_name(str(p), str(target)) if p.suffix.lower() in AUDIO_EXT \
+                            else free_name(dst)
                     move(p, dst)
                     path_change[str(p)] = str(dst)
                     log_lines.append(f"MOVIDA    {p}\n          ahora en: {dst}")

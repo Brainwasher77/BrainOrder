@@ -2,8 +2,8 @@
 
 - Cada descarga se MUEVE (no se copia) a la carpeta hogar de su canción.
 - Las descargas de canciones que ya tienes van a <descargas>/_duplicados para que las borres tú, SOLO si la que
-  ya tienes es la misma grabación (plataforma.same_recording). Con el mismo nombre pero otra duración se guardan
-  las dos. Se anota cuál es la copia que se queda (dup_of) para Rekordbox, el Historial y «Recuperar».
+  ya tienes es la misma grabación (plataforma.same_recording). Con el mismo nombre pero otra duración la descarga se
+  queda en su sitio y BrainOrder te pregunta cuál se queda («conflicts»). Se anota cuál es la copia que se queda (dup_of) para Rekordbox, el Historial y «Recuperar».
 - Los archivos que ya están en otras carpetas de tu biblioteca no se tocan.
 - Nunca se borra nada.
 """
@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from config import log
-from plataforma import free_name, is_dup_dir, safe_move, same_file, same_recording
+from plataforma import is_dup_dir, safe_move, same_file, same_recording
 
 
 def _unique(dst: Path) -> Path:
@@ -56,6 +56,7 @@ def organize(analysis, cfg, progress=None):
     journal = []  # (origen, destino) para poder deshacer
     dup_of = {}   # descarga apartada (ruta original) -> la copia que se queda (para Rekordbox y el Historial)
     kept = []     # se parecían pero NO son la misma grabación: no se apartan
+    conflicts = []  # (descarga, la que ya está): mismo nombre y otra duración, tú decides
     total = len(moves) + len(dups)
     n = 0
 
@@ -85,12 +86,8 @@ def organize(analysis, cfg, progress=None):
                 to_duplicates(src_p, dst)
                 to_dups += 1
             elif dst.exists():
-                # mismo nombre pero OTRA grabación (otra duración): no es repetida, se guardan las dos
-                dst = free_name(dst)
-                safe_move(str(src_p), str(dst))
-                journal.append((str(src_p), str(dst)))
-                kept.append({"file": src_p.name, "as": dst.name, "why": "mismo nombre pero otra duración"})
-                moved += 1
+                # mismo nombre pero OTRA grabación (otra duración): no se aparta ni se crea «(2)», se pregunta
+                conflicts.append((str(src_p), str(dst)))
             else:
                 safe_move(str(src_p), str(dst))
                 journal.append((str(src_p), str(dst)))
@@ -120,7 +117,7 @@ def organize(analysis, cfg, progress=None):
 
     log(f"Organizar: {moved} movidos, {to_dups} a _duplicados, {len(kept)} parecidas que se quedan, {len(errors)} errores")
     return {"moved": moved, "duplicates": to_dups, "errors": errors, "journal": journal, "dup_of": dup_of,
-            "kept_similar": kept}
+            "kept_similar": kept, "conflicts": conflicts}
 
 
 def relocate(ops, cfg, progress=None):
@@ -183,7 +180,8 @@ def move_unmatched(groups, files, cfg, progress=None):
     groups: [(carpeta_en_descargas, carpeta_destino)] -> se mueven todos sus audios al destino
             y se borra la subcarpeta si queda vacía.
     files:  [(archivo, carpeta_destino)] elegidos a mano.
-    Si en el destino ya hay un archivo con ese nombre, la descarga va a <descargas>/_duplicados.
+    Si en el destino ya está esa misma grabación, la descarga va a <descargas>/_duplicados; si tiene el mismo
+    nombre pero dura distinto, se queda donde está y se pregunta.
     """
     import biblioteca
     import reglas
@@ -196,7 +194,7 @@ def move_unmatched(groups, files, cfg, progress=None):
             ops.append((Path(p), Path(dest)))
     ops += [(Path(f), Path(d)) for f, d in files]
     moved, to_dups, errors = 0, 0, []
-    journal, dup_of = [], {}
+    journal, dup_of, conflicts = [], {}, []
     for n, (src, dest) in enumerate(ops, 1):
         if progress:
             progress(f"Moviendo {n}/{len(ops)}: {src.name}", n / max(1, len(ops)))
@@ -215,11 +213,8 @@ def move_unmatched(groups, files, cfg, progress=None):
                 journal.append((str(src), str(t)))
                 dup_of[str(src)] = str(target)
                 to_dups += 1
-            elif target.exists():  # mismo nombre, otra grabación: se guardan las dos
-                t = free_name(target)
-                safe_move(str(src), str(t))
-                journal.append((str(src), str(t)))
-                moved += 1
+            elif target.exists():  # mismo nombre, otra grabación: tú decides
+                conflicts.append((str(src), str(target)))
             else:
                 safe_move(str(src), str(target))
                 journal.append((str(src), str(target)))
@@ -240,4 +235,5 @@ def move_unmatched(groups, files, cfg, progress=None):
             except OSError:
                 pass
     log(f"Organizar sin playlist: {moved} movidos, {to_dups} a _duplicados, {len(errors)} errores")
-    return {"moved": moved, "duplicates": to_dups, "errors": errors, "journal": journal, "dup_of": dup_of}
+    return {"moved": moved, "duplicates": to_dups, "errors": errors, "journal": journal, "dup_of": dup_of,
+            "conflicts": conflicts}

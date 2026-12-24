@@ -5,7 +5,7 @@ Antes de preguntarte si la importas, BrainOrder revisa canción por canción si 
     copia             es una copia exacta de un archivo que ya está en BrainOrder (mismo contenido)
     misma_cancion     es la misma canción (artista + título + versión + duración) que ya tienes
 Lo demás es música nueva. También mira si ya hay una playlist de BrainOrder con ese nombre
-(sin importar tildes, emojis o mayúsculas): en ese caso no se crea otra, se le suma lo nuevo.
+(sin importar tildes o mayúsculas; los emojis sí cuentan): en ese caso no se crea otra, se le suma lo nuevo.
 
 Nunca se borra nada: lo repetido simplemente no se importa (el archivo se queda donde está).
 """
@@ -16,6 +16,7 @@ from pathlib import Path
 import biblioteca as b
 from duplicados import _quick_hash
 from plataforma import path_key
+from rekordbox_sync import twin_key
 
 USED_STATUS = ("ok", "elsewhere")
 
@@ -55,7 +56,7 @@ class Biblioteca:
                     self.paths.setdefault(_key(src), pl.get("name") or "")
         self.names = {}            # nombre normalizado -> playlist
         for pl in analysis or []:
-            k = b.folder_key(pl.get("name") or "")
+            k = twin_key(pl.get("name"))
             if k and k not in self.names:
                 self.names[k] = pl
 
@@ -76,16 +77,9 @@ class Biblioteca:
                 self.by_song[sk].append(k)
 
     def playlist_named(self, name):
-        """Playlist de BrainOrder con el mismo nombre (o equivalente: tildes, emojis, mayúsculas)."""
-        k = b.folder_key(name or "")
-        if not k:
-            return None
-        if k in self.names:
-            return self.names[k]
-        for kk, pl in self.names.items():
-            if b.similar_folders(kk, k):
-                return pl
-        return None
+        """Playlist de BrainOrder con el mismo nombre (o con otras tildes o mayúsculas).
+        «Tech House» y «Tech House ☀️» son dos playlists, igual que en Rekordbox."""
+        return self.names.get(twin_key(name)) if name else None
 
     def check(self, path):
         """-> (motivo, ruta que ya tienes) o (None, None) si es nueva."""

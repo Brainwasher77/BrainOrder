@@ -2,7 +2,8 @@
 
 - Exclusiones: carpetas y patrones que BrainOrder nunca lee, mueve ni cuenta.
 - Prioridad de playlists: la primera de la lista donde aparece una canción es su carpeta «hogar».
-- Modo por playlist: «organizar» (normal) o «ignorar» (no se analiza, no tiene carpeta, no toca Rekordbox).
+- Modo por playlist: «organizar» (normal), «lista» (se usa y se sincroniza, pero nunca es la carpeta de una canción)
+  o «ignorar» (no se analiza, no tiene carpeta, no toca Rekordbox).
 - Comparación: tolerancia de duración y formato preferido cuando hay copias repetidas.
 """
 import fnmatch
@@ -19,7 +20,7 @@ DEFAULTS = {
     "dur_tol_pct": 3.0,          # …o hasta X % (lo que sea mayor)
     "format_order": ["aiff", "wav", "flac", "m4a", "mp3"],  # cuál se queda cuando hay repetidos
     "playlist_order": [],        # ids en orden de prioridad (las que no estén van después)
-    "playlist_mode": {},         # id -> "organizar" | "ignorar"
+    "playlist_mode": {},         # id -> "organizar" | "lista" | "ignorar"
 }
 
 FORMATS = ["aiff", "wav", "flac", "alac", "m4a", "aac", "mp3", "ogg"]
@@ -67,7 +68,7 @@ def clean(rules):
     r["format_order"] = order + [f for f in DEFAULTS["format_order"] if f not in order]
     r["playlist_order"] = [str(x) for x in rules.get("playlist_order") or []]
     r["playlist_mode"] = {str(k): v for k, v in (rules.get("playlist_mode") or {}).items()
-                          if v in ("organizar", "ignorar")}
+                          if v in ("organizar", "lista", "ignorar")}
     return r, errs
 
 
@@ -140,6 +141,23 @@ def ordered_playlists(playlists, rules):
 
 def ignored(rules, pid):
     return (rules.get("playlist_mode") or {}).get(pid) == "ignorar"
+
+
+# Listas de trabajo: las arma un programa para revisar canciones, no son playlists de música (2.61.0). Antes
+# «Grillas por revisar» entraba con «Agregar todas» y terminaba siendo la carpeta de miles de canciones.
+WORK_NAMES = {"brainorder · grillas por revisar", "cue analysis playlist", "lista de reproducción de análisis cue"}
+
+
+def is_work_name(name):
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFC", str(name or "")).casefold().split()) in WORK_NAMES
+
+
+def list_only(rules, pl):
+    """¿Esta playlist es solo una lista (nunca la carpeta de una canción)? La que marcaste «Solo lista» en Reglas
+    y las listas de trabajo, salvo que las hayas puesto en «Organizar» a mano."""
+    mode = (rules.get("playlist_mode") or {}).get(pl.get("id"))
+    return mode == "lista" or (mode is None and is_work_name(pl.get("name")))
 
 
 # ---------------------------------------------------------------- calidad

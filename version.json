@@ -1,5 +1,5 @@
 {
-  "version": "2.60.1",
-  "build": 147,
-  "notes": "El aviso «Canciones nuevas en…» de las carpetas vinculadas a Spotify ya no se repite: no pregunta por canciones que ya están en la playlist ni por las que ya respondiste. Las canciones que sacas de una playlist en Rekordbox van directo a su carpeta hogar."
+  "version": "2.61.0",
+  "build": 148,
+  "notes": "Organizar ya no lleva y trae miles de archivos entre carpetas: cada archivo tiene un solo hogar, y antes de una mudanza grande ves cuántos son. Las listas de revisión ya no son carpetas de música. Con el mismo nombre y otra duración te pregunta cuál se queda. En Datos incompletos puedes quitar las tildes (la ñ se queda) y poner el año en Rekordbox. En Reglas hay una revisión de tu configuración."
 }

@@ -90,23 +90,33 @@ def homes_of(analysis):
     return out
 
 
-def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None):
+def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None, skip=()):
     """Qué hay que mudar para que el disco quede como Rekordbox.
     -> [{"pid", "name", "from", "to", "files": [rutas]}] y {pid: carpeta} de las que ya están donde van.
     Solo se mueve un archivo a la carpeta de una playlist si su hogar ES esa carpeta: así una carpeta vieja
-    que ahora es de otra playlist no se vacía de lo que es de esa otra."""
+    que ahora es de otra playlist no se vacía de lo que es de esa otra.
+    "own": True si "from" era la carpeta de ESTA playlist (se mudó entera): solo así se corrigen las rutas guardadas.
+    skip: archivos que chocan por nombre y esperan que decidas (no se vuelven a proponer)."""
     dest = Path(cfg["dest_root"])
     prev = cfg.get("pl_dirs") or {}
     tree = cfg.get("rb_tree") or {}
     homes = homes_of(analysis)
     pinned = {_norm(p) for p in pinned or ()}
-    moves, settled = [], {}
+    skip = {_norm(p) for p in skip or ()}
+    moves, settled, loose = [], {}, {}
     targets = {_norm(a["folder"]) for a in analysis if a.get("folder")}
     for i, a in enumerate(analysis, 1):
         if tick:
             tick(i, force=i == len(analysis))  # avance: aquí se mira el disco playlist por playlist
         to = a.get("folder")
         if not to or a.get("ignored") or a["id"] in dir_pids or not inside(to, dest):
+            continue
+        if a.get("list_only"):  # una lista no tiene música propia: la que quedó en su carpeta va a «sin playlist»
+            for r in a.get("tracks") or []:
+                src, home = r.get("source"), r.get("dest_dir")
+                if src and home and r.get("status") == "elsewhere" and _norm(home) not in targets and inside(src, dest) \
+                        and _norm(src) not in pinned and _norm(src) not in skip and os.path.isfile(src):
+                    loose.setdefault(home, {})[str(src)] = os.path.dirname(src)
             continue
         files = {}
         cands = []
@@ -122,6 +132,8 @@ def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None):
             if c and _norm(c) != _norm(to) and os.path.isdir(c) and inside(c, dest):
                 someone = _norm(c) in targets
                 for f in direct_files(c):
+                    if _norm(f) in skip:
+                        continue
                     h = homes.get(_norm(f))
                     if (h and _norm(h) == _norm(to)) or (not h and not someone):
                         files.setdefault(str(f), c)
@@ -131,14 +143,19 @@ def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None):
                 src = r.get("source")
                 if src and r.get("status") == "elsewhere" and r.get("dest_dir") and \
                         _norm(r["dest_dir"]) == _norm(to) and inside(src, dest) and _norm(src) not in pinned \
-                        and os.path.isfile(src) and _norm(os.path.dirname(src)) != _norm(to):
+                        and _norm(src) not in skip and os.path.isfile(src) and _norm(os.path.dirname(src)) != _norm(to):
                     files.setdefault(str(src), os.path.dirname(src))
         if not files:
             settled[a["id"]] = to
             continue
         froms = sorted(set(files.values()))
         moves.append({"pid": a["id"], "name": a["name"], "from": froms[0], "froms": froms, "to": to,
-                      "files": sorted(files)})
+                      "files": sorted(files), "own": len(froms) == 1 and _norm(froms[0]) not in targets
+                      and _norm(froms[0]) in {_norm(c) for c in cands if c}})
+    for home, files in loose.items():
+        froms = sorted(set(files.values()))
+        moves.append({"pid": None, "name": Path(home).name, "from": froms[0], "froms": froms, "to": home,
+                      "files": sorted(files), "own": False})
     return moves, settled
 
 

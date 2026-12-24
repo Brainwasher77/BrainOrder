@@ -23,6 +23,9 @@ import detalles  # noqa: E402
 import historial  # noqa: E402
 import estructura  # noqa: E402
 import grupos  # noqa: E402
+import mismo_nombre  # noqa: E402
+import tildes  # noqa: E402
+import anios  # noqa: E402
 import orden  # noqa: E402
 import destinos  # noqa: E402
 import mik_dj  # noqa: E402
@@ -1099,6 +1102,7 @@ class Api:
                 a = self._compute(prog)
                 if prog:
                     prog("Guardando el análisis…")
+                self._links_check(a)
                 self._attach_reports(a)
                 return self._save_analysis(a)
         self._sub_stage(0.0, 0.45)
@@ -1113,6 +1117,7 @@ class Api:
             self._progress("Guardando y escribiendo la lista de faltantes…", 0)
             if rows:  # mientras se buscaba en Deezer pudo llegar música: re-cruce con los archivos de ahora
                 a = self._compute(None)
+            self._links_check(a)
             reportes.write_reports([p for p in a if focus is None or p["id"] in focus], self._cfg)
             self._attach_reports(a)
             self._progress(None, 1)
@@ -1402,7 +1407,10 @@ class Api:
         label = "Organizar" + (f" «{next((p['name'] for p in (self._analysis() or []) if p['id'] == pid), '')}»" if pid else " descargas")
         """Organiza todo, o solo una playlist (pid).
         extra (solo en el general): {"groups": [nombres de subcarpetas de descargas],
-                                     "files": [{"src", "dest"}]} para descargas sin playlist."""
+                                     "files": [{"src", "dest"}]} para descargas sin playlist.
+        extra["mirror"]: True = también mudar carpetas (viste cuántos archivos son); False = no; sin decirlo, solo si son
+        pocos (MIRROR_BIG)."""
+        mirror_ok = (extra or {}).get("mirror")
         def run():
             # mientras se mueven archivos, nadie más cruza ni guarda (sus resultados quedarían viejos)
             with self._state:
@@ -1418,9 +1426,9 @@ class Api:
                         changed = self._rb_tree_refresh()
                         if changed or self._mirror_stale(analysis):
                             analysis = self._build_analysis(light=True)
-                        if self._mirror_on():
-                            mirror = self._mirror_apply(analysis)
-                            if mirror:
+                        if self._mirror_on() and mirror_ok is not False:
+                            mirror = self._mirror_apply(analysis, None if mirror_ok else self.MIRROR_BIG)
+                            if mirror and not mirror.get("held"):
                                 analysis = self._build_analysis(light=True)
                     except Exception as e:
                         config.log(f"carpetas como en Rekordbox: {e!r}")
@@ -1468,6 +1476,9 @@ class Api:
                         for _src, d in groups:  # carpetas que crea BrainOrder al organizar: no preguntar por ellas
                             carpetas_nuevas.mark(d, known=True)
                         extra_res = organizador.move_unmatched(groups, sel, self._cfg, self._progress)
+                ask = files.pop("conflicts", []) + ((extra_res or {}).pop("conflicts", []) if extra_res else [])
+                self._name_ask(ask)
+                files["ask"] = len(ask)
                 journal = files.pop("journal", []) + ((extra_res or {}).pop("journal", []) if extra_res else [])
                 # cuál copia se queda por cada descarga apartada (la que decidió Organizar, no la del análisis)
                 dup_of = {**files.pop("dup_of", {}), **((extra_res or {}).pop("dup_of", {}) if extra_res else {})}
@@ -1546,6 +1557,18 @@ class Api:
                 except Exception as e:
                     config.log(f"{m.LABEL} falló: {e!r}")
                     dj[k] = {"label": m.LABEL, "error": str(e)}
+            if not pid and self._cfg.get("rb_years") and (dj.get("rekordbox") or {}).get("stats") is not None:
+                try:
+                    self._years_run("Poner el año de la música nueva", backup=False)
+                except Exception as e:
+                    config.log(f"años al organizar: {e!r}")
+            names = None
+            if not pid and (self._cfg.get("no_tildes") or {}).get("on"):
+                try:  # la música nueva, también sin tildes (los programas ya se respaldaron al sincronizar)
+                    ok = [k for k in keys if k in tildes.PROGRAMS and (dj.get(k) or {}).get("stats") is not None]
+                    names = self._tildes_run(tildes.stripper(), "Quitar tildes de la música nueva", ok, backup=False)
+                except Exception as e:
+                    config.log(f"tildes al organizar: {e!r}")
             rb = (dj.get("rekordbox") or {}).get("stats")
             rb_error = (dj.get("rekordbox") or {}).get("error")
             order_sp = None
@@ -1564,7 +1587,7 @@ class Api:
             return {"folder_rename": ren if ren and ren["done"] else None,
                     "files": files, "extra": extra_res, "rekordbox": rb, "rekordbox_error": rb_error,
                     "dj": dj, "analysis": analysis, "op_id": op_id, "rb_auto": rb_auto, "mirror": mirror,
-                    "order_spotify": order_sp}
+                    "order_spotify": order_sp, "names": names}
         return self._task(run, f"organize:{pid or 'all'}", label, files=True)
 
     # ---------- historial y deshacer ----------
@@ -1582,6 +1605,14 @@ class Api:
                 raise unificar.UnifyError("Esa operación ya se deshizo.")
             if op.get("rb") is not None:
                 return self._undo_rb(op)
+            if op.get("years"):
+                anios.run(op["years"], undo=True, progress=self._progress)
+                self._cfg["rb_years"] = False  # si no, el próximo Organizar los volvería a poner
+                config.save(self._cfg)
+                historial.mark_undone(op["id"])
+                return {"restored": len(op["years"]), "skipped": [], "analysis": None, "rb_only": True}
+            if op.get("names"):
+                return self._undo_names(op)
             if op.get("tags") and not op.get("moves"):
                 return self._undo_tags(op, {})
             todo, skipped = historial.plan_undo(op)
@@ -1651,6 +1682,146 @@ class Api:
         self._progress("Listo.", 1)
         return {"restored": done, "skipped": [{"file": "", "why": f"{skipped} ya no existen"}] if skipped else [],
                 "analysis": analysis}
+
+    # ---------- el año en Rekordbox (2.61.0) ----------
+    def years_scan(self):
+        """Canciones sin año en Rekordbox cuyo archivo sí lo trae (solo lee)."""
+        def run():
+            con = rekordbox_sync.connect_ro()
+            try:
+                r = anios.scan(con, self._progress)
+            finally:
+                con.close()
+            self._progress("Listo.", 1)
+            return {"count": len(r["rows"]), "empty": r["empty"], "total": r["total"],
+                    "running": rekordbox_sync.rekordbox_running(),
+                    "sample": [{"name": Path(p).stem, "year": y} for _, y, p in r["rows"][:6]]}
+        return self._task(run, "years_scan", "Buscar años")
+
+    def _years_run(self, label, backup=True):
+        rows = anios.run(progress=self._progress, backup=backup)
+        op_id = historial.record_tags(label, [("", {})], {"years": rows}) if rows else None
+        config.log(f"{label}: {len(rows)}")
+        return {"count": len(rows), "op_id": op_id}
+
+    def years_apply(self):
+        """Pone en Rekordbox el año que traen los archivos (solo donde está vacío) y lo hace con lo nuevo al Organizar."""
+        def run():
+            res = self._years_run("Poner el año en Rekordbox")
+            self._cfg["rb_years"] = True
+            config.save(self._cfg)
+            self._progress("Listo.", 1)
+            return res
+        return self._task(run, "years_apply", "Poner el año en Rekordbox", files=True)
+
+    # ---------- sin tildes, con ñ (2.61.0) ----------
+    def _tildes_programs(self):
+        return [k for k in destinos.enabled_keys(self._cfg) if k in tildes.PROGRAMS]
+
+    def tildes_scan(self):
+        """Cuántos títulos y artistas tienen tilde en tus programas de DJ y en tus archivos (solo lee)."""
+        def run():
+            fn, progs, songs, sample = tildes.stripper(), [], set(), []
+            names = {}
+            for k in self._tildes_programs():
+                m = destinos.DESTINATIONS[k]
+                self._progress(f"Buscando tildes en {m.LABEL}…", 0.1)
+                try:
+                    rows = tildes.program(self._cfg, k, fn)
+                except Exception as e:
+                    progs.append({"key": k, "label": m.LABEL, "error": str(e)})
+                    continue
+                progs.append({"key": k, "label": m.LABEL, "count": len(rows), "running": m.running()})
+                for p, old, new in rows:
+                    songs.add(plataforma.path_key(p))
+                    for f in old:
+                        names.setdefault(f, {})[old[f]] = new[f]
+            rows, _ = tildes.files(self._all_music_files(), fn, progress=self._progress)
+            for p, old, new in rows:
+                songs.add(plataforma.path_key(p))
+            for f in ("artist", "title"):
+                sample += [{"old": a, "new": b} for a, b in sorted((names.get(f) or {}).items())[:6]]
+            self._progress("Listo.", 1)
+            return {"songs": len(songs), "files": len(rows), "programs": progs, "sample": sample,
+                    "auto": bool((self._cfg.get("no_tildes") or {}).get("on"))}
+        return self._task(run, "tildes_scan", "Buscar tildes")
+
+    def _tildes_run(self, fn, label, keys=None, backup=True):
+        """Cambia los nombres en cada programa (cerrados y con respaldo) y en los archivos. Lo que se alcance a hacer
+        queda en Historial aunque un programa falle."""
+        names, errors, counts = {}, [], {}
+        for k in self._tildes_programs() if keys is None else keys:
+            m = destinos.DESTINATIONS[k]
+            self._progress(f"Cambiando los nombres en {m.LABEL}…")
+            try:
+                rows = tildes.program(self._cfg, k, fn, True, self._progress, backup)
+                counts[m.LABEL] = len(rows)
+                if rows:
+                    names[k] = rows
+            except Exception as e:
+                config.log(f"tildes en {m.LABEL}: {e!r}")
+                errors.append(f"{m.LABEL}: {e}")
+        rows, bad = tildes.files(self._all_music_files(), fn, True, self._progress)
+        errors += bad
+        op_id = None
+        if names or rows:
+            # «names» guarda lo de antes y lo de después de cada programa y de cada archivo (_undo_names)
+            op_id = historial.record_tags(label, [(p, old) for p, old, _ in rows] or [("", {})],
+                                          {"names": {**names, "files": rows}})
+        songs = {plataforma.path_key(p) for v in list(names.values()) + [rows] for p, _, _ in v}
+        config.log(f"{label}: {len(songs)} canciones, archivos {len(rows)}, {counts}, {len(errors)} errores")
+        return {"songs": len(songs), "files": len(rows), "programs": counts, "errors": errors[:20], "op_id": op_id}
+
+    def tildes_apply(self, auto=True):
+        """Quita las tildes (la ñ se queda) de títulos y artistas. auto: también en la música nueva, al Organizar."""
+        def run():
+            self._names_precheck(self._tildes_programs())
+            res = self._tildes_run(tildes.stripper(), "Quitar tildes de títulos y artistas")
+            self.tildes_auto(auto)
+            analysis = self._build_analysis(light=True) if self._analysis() else None
+            self._progress("Listo.", 1)
+            return {**res, "analysis": analysis}
+        return self._task(run, "tildes_apply", "Quitar tildes", files=True)
+
+    def tildes_auto(self, on=True):
+        with config.CFG_LOCK:
+            self._cfg["no_tildes"] = {"on": bool(on)}
+        config.save(self._cfg)
+        return {"ok": True, "auto": bool(on)}
+
+    def _names_precheck(self, keys):
+        """Todos los programas cerrados ANTES de cambiar nada: si no, unos quedarían con tildes y otros sin."""
+        if "rekordbox" in keys and rekordbox_sync.rekordbox_running():
+            raise rekordbox_sync.RekordboxError("Rekordbox está abierto. Ciérralo y vuelve a intentarlo.")
+        if keys:
+            self._dj_precheck(keys)
+
+    def _undo_names(self, op):
+        progs = [k for k in op["names"] if k in tildes.PROGRAMS]
+        self._names_precheck(progs)
+        done, warnings = set(), []
+        import rb_perdidas
+        moves = self._rb_moves()  # lo que BrainOrder movió después: se sigue al archivo hasta donde está hoy
+        now = lambda rows: [[p if os.path.exists(p) else (rb_perdidas.follow_moves(p, moves) or p), a, b]  # noqa: E731
+                            for p, a, b in rows]
+        op = {**op, "names": {k: now(v) for k, v in op["names"].items()}}
+        for k in progs:
+            try:
+                rows = tildes.program(self._cfg, k, tildes.restorer(op["names"][k]), True, self._progress)
+                done |= {plataforma.path_key(p) for p, _, _ in rows}
+            except Exception as e:
+                config.log(f"deshacer nombres en {k}: {e!r}")
+                warnings.append(f"{destinos.DESTINATIONS[k].LABEL}: {e}")
+        mine = op["names"].get("files") or []
+        rows, bad = tildes.files([p for p, _, _ in mine if os.path.isfile(p)], tildes.restorer(mine), True, self._progress)
+        done |= {plataforma.path_key(p) for p, _, _ in rows}
+        warnings += bad[:5]
+        self.tildes_auto(False)  # si no, el próximo Organizar las volvería a quitar
+        if not warnings:
+            historial.mark_undone(op["id"])
+        analysis = self._build_analysis(light=True) if self._analysis() else None
+        self._progress("Listo.", 1)
+        return {"restored": len(done), "skipped": [], "warnings": warnings, "analysis": analysis}
 
     def _undo_rb(self, op):
         """Deshace una operación que solo cambió la librería de Rekordbox."""
@@ -2014,7 +2185,7 @@ class Api:
             config.log(f"árbol de Rekordbox después de mover grupos: {e!r}")
         return res
 
-    def _grp_apply_locked(self, interactive=False):
+    def _grp_apply_locked(self, interactive=False, limit=None):
         """Rekordbox + disco (con _files tomado). -> {"rekordbox": …, "disk": …, "waiting": bool}"""
         out = {"rekordbox": None, "disk": None, "waiting": False}
         try:
@@ -2029,8 +2200,8 @@ class Api:
             analysis = self._analysis() or []
             if self._mirror_stale(analysis):
                 analysis = self._build_analysis(light=True)
-            out["disk"] = self._mirror_apply(analysis)
-            if out["disk"]:
+            out["disk"] = self._mirror_apply(analysis, limit)
+            if out["disk"] and not out["disk"].get("held"):
                 analysis = self._build_analysis(light=True) or analysis
             else:
                 try:
@@ -2075,13 +2246,14 @@ class Api:
             config.log(f"estado de grupos: {e!r}")
             return {"ok": False, "error": str(e)}
 
-    def groups_apply(self):
+    def groups_apply(self, confirmed=False):
         """Botón / después de cambiar grupos: muda las playlists a la carpeta de su grupo en Rekordbox y en tu
-        carpeta de música. Con Rekordbox abierto queda pendiente y se hace solo al cerrarlo."""
+        carpeta de música. Con Rekordbox abierto queda pendiente y se hace solo al cerrarlo.
+        confirmed: ya viste cuántos archivos se mudan (si son muchos, sin eso no se mueven)."""
         def run():
             self._set_stage(0, 100)
             self._progress("Pasando tus grupos a carpetas…")
-            res = self._grp_apply_locked(interactive=False)
+            res = self._grp_apply_locked(interactive=False, limit=None if confirmed else self.MIRROR_BIG)
             return {"result": res, "analysis": self._analysis(), "pl_groups": dict(self._cfg.get("pl_groups") or {}),
                     "pending": len(self._cfg.get("grp_moves") or {})}
         return self._task(run, "groups_apply", "Grupos como carpetas", files=True)
@@ -2387,6 +2559,8 @@ class Api:
             for ref, v in CN.dj_new(prog, lists, self._imported_dj_keys()).items():
                 k = f"{prog}:{ref}"
                 n = len(v["paths"])
+                if reglas.is_work_name(v["name"]):
+                    continue
                 if n and self._dj_counts.get(k) == n and f"d:{k}" not in self._told():
                     nov = self._dj_novelty(v["name"], v["paths"])
                     if not nov["new"]:
@@ -2505,7 +2679,7 @@ class Api:
         def run():
             import dj_playlists as DJ
             lists = DJ.read(self._cfg, program) or {}
-            refs_ = [str(r) for r in refs or [] if str(r) in lists]
+            refs_ = [str(r) for r in refs or [] if str(r) in lists and not reglas.is_work_name(lists[str(r)]["name"])]
             res = {"done": [], "errors": [], "total": len(refs_)}
             for i, ref in enumerate(refs_, 1):
                 v = lists[ref]
@@ -2629,8 +2803,8 @@ class Api:
                 if i % 10 == 0:
                     self._progress(f"Revisando «{v['name']}» ({i + 1}/{n})…", 0.1 + 0.85 * i / max(1, n))
                 k = CN.dj_key("rekordbox", ref)
-                if k in linked:
-                    continue  # ya es una playlist de BrainOrder
+                if k in linked or reglas.is_work_name(v["name"]):
+                    continue  # ya es una playlist de BrainOrder, o una lista de trabajo (no es música nueva)
                 lost = False
                 if k in st["dj_done"]:
                     if k in merged or self._norm_name(v["name"]) in bo_names:
@@ -2839,6 +3013,9 @@ class Api:
             dest = Path(src_folder)  # ya está en tu carpeta de playlists, dentro de una subcarpeta: ahí se queda
         else:
             dest = biblioteca.resolve_folder(root, name)
+            if any(plataforma.path_key(a.get("folder") or "") == plataforma.path_key(dest) and
+                   rekordbox_sync.twin_key(a["name"]) != rekordbox_sync.twin_key(name) for a in self._analysis() or []):
+                dest = root / config.safe_name(name)  # esa carpeta es de otra playlist (solo cambia el emoji…)
         # la crea BrainOrder para esta playlist: no es una «carpeta nueva» por la que haya que preguntar
         CN.mark(dest, known=True, imported=True)
         # las que ya son de OTRA playlist de BrainOrder se quedan en su carpeta (no se le quitan a esa playlist)
@@ -3219,15 +3396,18 @@ class Api:
         dir_ids = {FC.entry_pid(e) for e in FC.entries(self._cfg) if e.get("path")}
         into = dup_of["id"] if dup_of is not None else None
         others = [p for p in analysis if p["id"] != pl["id"] and not p.get("pending") and not p.get("ignored")
-                  and (p["id"] not in dir_ids or p["id"] == into)]
+                  and not (p.get("list_only") and p["id"] != into) and (p["id"] not in dir_ids or p["id"] == into)]
         # al fusionar, la playlist destino ya tiene también las canciones de esta y su carpeta es target
         others = [{**p, "tracks": p["tracks"] + pl["tracks"], "folder": str(target)} if p["id"] == into else p
                   for p in others]
         ordered = reglas.ordered_playlists(others, reglas.get(self._cfg))
         home = {}
+        nk = (lambda x: plataforma.path_key(x))  # macOS guarda tildes en otra forma
         for p in ordered:
             for r in p["tracks"]:
                 home.setdefault(r["id"], p["folder"])
+                if r.get("source"):  # la misma canción puede tener otro id en otra playlist: también por archivo
+                    home.setdefault(nk(r["source"]), p["folder"])
         dup_keep = {}
         if dup_of is not None:
             # la playlist destino ya tiene esa canción, pero SOLO cuenta si su archivo existe de verdad ahora,
@@ -3239,7 +3419,6 @@ class Api:
                         and not plataforma.is_dup_dir(src):
                     dup_keep.setdefault(r["id"], src)
         dup_ids = set(dup_keep)
-        nk = (lambda x: plataforma.path_key(x))  # macOS guarda tildes en otra forma
         by_src = {nk(r["source"]): r for r in pl["tracks"] if r.get("source")}
         rest = Path(target) if target else root / "_Playlists eliminadas" / config.safe_name(name)
         dupdir = root / "_duplicados" / config.safe_name(name)
@@ -3250,8 +3429,8 @@ class Api:
             if r and r["id"] in dup_ids and not plataforma.same_file(f, dup_keep[r["id"]]):
                 ops.append((str(f), self._plan_dest(f, dupdir / rel, planned, dupdir)))
                 n["dup"] += 1
-            elif r and home.get(r["id"]) and Path(home[r["id"]]) != folder:
-                ops.append((str(f), self._plan_dest(f, home[r["id"]], planned, dupdir)))
+            elif r and (home.get(nk(f)) or home.get(r["id"])) and Path(home.get(nk(f)) or home[r["id"]]) != folder:
+                ops.append((str(f), self._plan_dest(f, home.get(nk(f)) or home[r["id"]], planned, dupdir)))
                 n["home"] += 1
             else:
                 ops.append((str(f), self._plan_dest(f, rest / rel, planned, dupdir)))
@@ -5604,7 +5783,8 @@ class Api:
                     analysis = self._build_analysis(light=True) or []
             pl, keep = self._gather_plan(roots, analysis)
             ops = pl["ops"]
-            res = {"moved": 0, "home": 0, "nopl": 0, "dup": 0, "skipped": [], "folders": []}
+            self._name_ask(pl["conflicts"])
+            res = {"moved": 0, "home": 0, "nopl": 0, "dup": 0, "ask": len(pl["conflicts"]), "skipped": [], "folders": []}
             for n in pl["by_root"].values():
                 for k in ("home", "nopl", "dup"):
                     res[k] += n.get(k, 0)
@@ -5866,8 +6046,9 @@ class Api:
         if not tree:
             return loaded
         dest = Path(self._cfg["dest_root"])
-        return [{**p, "folder": str(biblioteca.resolve_folder(estructura.parent_for(dest, tree[p["id"]]), p["name"]))}
-                if p["id"] in tree and not p.get("folder") else p for p in loaded]
+        mine = [p for p in reglas.ordered_playlists(loaded, reglas.get(self._cfg)) if p.get("folder") or p["id"] in tree]
+        folders = biblioteca.own_folders(mine, lambda p: estructura.parent_for(dest, tree[p["id"]]))
+        return [{**p, "folder": folders[p["id"]]} if p["id"] in tree and not p.get("folder") else p for p in loaded]
 
     def _mirror_stale(self, analysis):
         from fuentes import carpetas as FC
@@ -5892,7 +6073,8 @@ class Api:
         dir_pids = {FC.entry_pid(e) for e in dir_entries}
         tick = _ticker(progress, "Revisando qué hay que mudar", len(analysis or []))
         moves, settled = estructura.plan(analysis, {**self._cfg, "rb_tree": tree}, dir_pids, biblioteca.resolve_folder,
-                                         self._cfg.get("pinned_paths") or [], tick=tick)
+                                         self._cfg.get("pinned_paths") or [], tick=tick,
+                                         skip=[c["src"] for c in mismo_nombre.alive(self._cfg)])
         tick2 = _ticker(progress, "Revisando tus playlists de carpeta en el disco", len(dir_entries))
         others = {estructura._norm(a["folder"]) for a in analysis or [] if a.get("folder")} | \
             {estructura._norm(e["path"]) for e in dir_entries}
@@ -5934,10 +6116,13 @@ class Api:
         config.save(self._cfg)
         return {"ok": True, "on": bool(on)}
 
-    def _mirror_apply(self, analysis):
+    MIRROR_BIG = 50  # mudar más archivos que esto siempre pide tu visto bueno
+
+    def _mirror_apply(self, analysis, limit=None):
         """Muda las playlists a su carpeta como en Rekordbox. Llamar con _files tomado (Organizar o la tarea
         de abajo). Solo se mueven archivos que están directamente en la carpeta vieja (sus subcarpetas son
-        otras playlists); nunca se pisa nada: si en la nueva ya hay un archivo con ese nombre, se deja."""
+        otras playlists); nunca se pisa nada: si en la nueva ya hay un archivo con ese nombre, se deja.
+        limit: si hay que mudar más archivos que eso no se mueve nada -> {"held": cuántos}."""
         from fuentes import carpetas as FC
         import carpetas_nuevas as CN
         self._progress("Revisando qué hay que mudar…")
@@ -5950,6 +6135,10 @@ class Api:
                 self._cfg["pl_dirs"] = dirs
                 config.save(self._cfg)
             return None
+        total = sum(len(m["files"]) for m in moves)
+        if limit is not None and total > limit:
+            config.log(f"Mudanza de {total} archivo(s) sin hacer: espera tu visto bueno")
+            return {"held": total, "playlists": len(moves), "moved": 0, "skipped": [], "dups": 0}
         ops = []
         self._progress(f"Preparando la mudanza de {len(moves)} playlist(s)…")
         for m in moves:
@@ -5986,13 +6175,15 @@ class Api:
                 estructura.rewrite_support({m["from"]: m["to"]}, {old_pid: new_pid})
                 dirs.pop(old_pid, None)
                 dirs[new_pid] = m["to"]
-            elif ok:
+            elif ok and m.get("own"):
+                # (solo si era la carpeta de ESTA playlist: hasta la 2.60.1 también pasaba al mudar unas canciones que
+                # estaban en la carpeta de OTRA, y los vínculos de esa otra quedaban apuntando a esta)
                 # carpeta vinculada a Spotify u otras rutas guardadas de esa carpeta (solo ella, no sus subcarpetas)
                 fixed = estructura.rewrite(self._cfg, {m["from"]: m["to"]}, None, direct_only=True)
                 self._cfg.clear()
                 self._cfg.update(fixed)
                 dirs[m["pid"]] = m["to"]
-            if not ok and not m.get("entry"):
+            elif not m.get("entry") and m.get("pid"):
                 dirs[m["pid"]] = m["to"]
             src = Path(m["from"])
             for fr in m.get("froms") or []:
@@ -6087,11 +6278,10 @@ class Api:
         return n
 
     def _dups_out(self, ops):
-        """Pedido de Frank: si en la carpeta destino ya hay un archivo con ese nombre, es la misma canción (no
-        quiere copias «(2)»): la que llega va a _duplicados/<carpeta> y en Rekordbox y tus programas se une a la
+        """Si en la carpeta destino ya hay un archivo con ese nombre y es la misma grabación: la que llega va a _duplicados/<carpeta> y en Rekordbox y tus programas se une a la
         que se queda (sus cues pasan si la otra no tiene). Antes quedaba «saltada» para siempre y «Acomodar ya»
-        no se iba. -> (ops que siguen, {origen: ruta en _duplicados}, {origen: la que se queda})"""
-        keep, dup_ch, dup_of, planned = [], {}, {}, set()
+        no se iba. Si dura distinto no se toca ninguna y se pregunta (mismo_nombre). -> (ops que siguen, {origen: ruta en _duplicados}, {origen: la que se queda})"""
+        keep, dup_ch, dup_of, planned, ask = [], {}, {}, set(), []
         dupdir = Path(self._cfg["dest_root"]) / "_duplicados"
         tick = _ticker(self._progress, "Buscando repetidas por nombre", len(ops))
         for i, op in enumerate(ops, 1):
@@ -6101,9 +6291,13 @@ class Api:
             if not os.path.isfile(src) or not target.exists() or plataforma.same_file(src, target):
                 keep.append(op)
                 continue
+            if not plataforma.same_recording(src, target):
+                ask.append((src, str(target)))
+                continue
             dup_of[src] = str(target)
+        self._name_ask(ask)
         if not dup_of:
-            return ops, {}, {}
+            return keep, {}, {}
         rb_dup = {}
         if destinos.DESTINATIONS["rekordbox"].available(self._cfg):
             rb = unificar.rb_paths(self._progress) or set()
@@ -6119,6 +6313,13 @@ class Api:
             unificar._rb_apply({}, rb_dup, None, self._progress)
         if dup_of:
             self._dj_fix({}, dup_of)
+        dup_ch = self._to_dups(dup_of, planned)
+        return keep, dup_ch, dup_of
+
+    def _to_dups(self, dup_of, planned=None):
+        """Lleva esas repetidas a _duplicados/<carpeta de la que se queda>. -> {origen: ruta en _duplicados}"""
+        dupdir, dup_ch = Path(self._cfg["dest_root"]) / "_duplicados", {}
+        planned = set() if planned is None else planned
         for src, kept in dup_of.items():
             to = Path(dupdir) / Path(kept).parent.name
             to.mkdir(parents=True, exist_ok=True)
@@ -6133,7 +6334,128 @@ class Api:
                 config.log(f"repetida a _duplicados {src}: {e!r}")
         if dup_ch:
             config.log(f"Repetidas por nombre a _duplicados: {len(dup_ch)}")
-        return keep, dup_ch, dup_of
+        return dup_ch
+
+    # ---------- mismo nombre, otra duración: tú decides (2.61.0) ----------
+    def _name_ask(self, pairs):
+        if pairs:
+            with config.CFG_LOCK:
+                self._cfg["name_conflicts"] = mismo_nombre.merged(self._cfg, pairs)
+            config.save(self._cfg)
+            config.log(f"Mismo nombre y otra duración: {len(pairs)} por decidir")
+
+    def name_conflicts(self):
+        """Los que esperan tu decisión, con la duración de cada uno."""
+        try:
+            return {"ok": True, "items": [{"src": mismo_nombre.info(c["src"]), "other": mismo_nombre.info(c["other"]),
+                                           "name": Path(c["src"]).name} for c in mismo_nombre.alive(self._cfg)]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def name_resolve(self, items):
+        """items [{"src", "do"}] con do: "both" (se quedan las dos, la que llega con su duración en el nombre),
+        "other" (se queda la que ya está) o "src" (se queda la que llega). La que sale va a _duplicados; en tus
+        programas de DJ se une a la que se queda, con sus cues. Todo queda en Historial."""
+        want = {plataforma.path_key(i.get("src") or ""): i.get("do") for i in items or []}
+
+        def run():
+            todo = [(c, want[plataforma.path_key(c["src"])]) for c in mismo_nombre.alive(self._cfg)
+                    if want.get(plataforma.path_key(c["src"])) in ("both", "other", "src")]
+            if not todo:
+                raise unificar.UnifyError("Esas canciones ya no están en espera.")
+            out = {"both": 0, "other": 0, "src": 0, "errors": []}
+            rb = set()
+            if destinos.DESTINATIONS["rekordbox"].available(self._cfg):
+                rb = unificar.rb_paths(self._progress) or set()
+                if rekordbox_sync.rekordbox_running() and any(c["src"] in rb or c["other"] in rb for c, _ in todo):
+                    raise rekordbox_sync.RekordboxError("Rekordbox está abierto. Ciérralo para resolver estas canciones.")
+            self._dj_precheck()
+            for c, do in todo:
+                src, other = c["src"], c["other"]
+                try:
+                    dest, name = os.path.dirname(other), None
+                    if do == "both":
+                        name = mismo_nombre.both_name(src, dest)
+                    else:
+                        lose, stay = (src, other) if do == "other" else (other, src)
+                        if lose in rb:
+                            rekordbox_sync.backup()
+                            unificar._rb_apply({}, {lose: stay}, None, self._progress)
+                        self._dj_fix({}, {lose: stay})
+                        ch = self._to_dups({lose: stay})
+                        if lose not in ch:
+                            raise unificar.UnifyError("no se pudo mover a _duplicados")
+                        historial.record("relocate", f"Mismo nombre: apartar «{Path(lose).name}»", list(ch.items()),
+                                         {"dup_of": {ch[lose]: stay}})
+                    if do != "other":
+                        r = self._relocate_ops([(src, dest, name)], f"Mismo nombre: ubicar «{Path(src).name}»")
+                        if not r.get("moved"):
+                            raise unificar.UnifyError((r.get("skipped") or [{}])[0].get("why") or "no se pudo mover")
+                    out[do] += 1
+                except Exception as e:
+                    config.log(f"mismo nombre {src}: {e!r}")
+                    out["errors"].append(f"{Path(src).name}: {e}")
+            self._cfg["name_conflicts"] = mismo_nombre.alive(self._cfg)
+            config.save(self._cfg)
+            with self._state:
+                analysis = self._build_analysis(light=True)
+            self._inbox_sig = None
+            return {"result": out, "analysis": analysis}
+        return self._task(run, "name_resolve", "Mismo nombre", files=True)
+
+    # ---------- revisión de la configuración (2.61.0) ----------
+    def config_review(self):
+        import revision
+        try:
+            return {"ok": True, "tips": revision.tips(self._cfg, self._analysis() or [])}
+        except Exception as e:
+            config.log(traceback.format_exc())
+            return {"ok": False, "error": str(e)}
+
+    def config_review_apply(self, chosen):
+        def run():
+            import revision
+            with config.CFG_LOCK:
+                done = revision.apply(self._cfg, self._analysis() or [], chosen)
+            config.save(self._cfg)
+            config.log(f"Revisión de la configuración: {done}")
+            with self._state:
+                analysis = self._build_analysis(light=True)
+            return {"done": done, "analysis": analysis, "rules": reglas.get(self._cfg)}
+        return self._task(run, "config_review", "Revisión de la configuración")
+
+    def _links_check(self, analysis):
+        if self._cfg.get("spotify_links"):
+            try:
+                self._repair_links(analysis)
+            except Exception as e:
+                config.log(f"carpetas vinculadas: {e!r}")
+
+    def _repair_links(self, analysis):
+        """Carpetas vinculadas a Spotify que quedaron apuntando a la carpeta de OTRA playlist (por la mudanza de antes
+        de 2.61.0): vuelven a la suya. Lo que hay ahora en ella cuenta como conocido: no pregunta por nada."""
+        from fuentes import carpetas as FC
+        import carpetas_nuevas as CN
+        by = {a["id"]: a for a in analysis or [] if a.get("folder") and not a.get("pending") and not a.get("list_only")}
+        owner = {}
+        for a in by.values():
+            owner.setdefault(CN._key(a["folder"]), set()).add(a["id"])
+        links, fixed = {}, []
+        for k, ln in (self._cfg.get("spotify_links") or {}).items():
+            a, own = by.get(ln.get("pid")), owner.get(CN._key(ln.get("path") or ""))
+            if a and ((own and a["id"] not in own) or (not own and not os.path.isdir(ln["path"]))):
+                # si su carpeta todavía no existe, no se pregunta nada hasta que exista
+                files = {CN._key(f) for f in FC.audio_files(a["folder"])} if os.path.isdir(a["folder"]) else set()
+                ln = {**ln, "path": a["folder"], "files": sorted(files)}
+                k = CN._key(a["folder"])
+                fixed.append(ln["name"])
+            links.setdefault(k, ln)
+        if fixed:
+            with config.CFG_LOCK:
+                self._cfg["spotify_links"] = links
+            config.save(self._cfg)
+            config.log(f"Carpetas vinculadas a Spotify corregidas: {', '.join(fixed)}")
+        return fixed
 
     def rb_mirror_run(self):
         """Botón «Ordenar mis carpetas como Rekordbox» (Rekordbox cerrado)."""
@@ -6399,6 +6721,7 @@ class Api:
         # parar a una carpeta y después Organizar lo mandaba a otra: pasaba por carpetas que no eran su hogar)
         rules = reglas.get(self._cfg)
         cands = [p for p in analysis if p["id"] != from_pid and p.get("folder") and not reglas.ignored(rules, p["id"])
+                 and not reglas.list_only(rules, p)
                  and any(r.get("source") == f for r in p.get("tracks") or [])]
         for p in reglas.ordered_playlists(cands, rules):
             return p["folder"]
@@ -6501,13 +6824,15 @@ class Api:
                         self._files.acquire(blocking=False):
                     # cerraste Rekordbox: las playlists cuyo grupo cambiaste pasan a la carpeta del grupo (allá y en el disco)
                     try:
-                        gr = self._grp_apply_locked()
+                        gr = self._grp_apply_locked(limit=self.MIRROR_BIG)
                         rbr, disk = gr.get("rekordbox") or {}, gr.get("disk") or {}
                         msg = []
                         if rbr.get("moved"):
                             msg.append(f"🏷 {rbr['moved']} playlist(s) en la carpeta de su grupo en Rekordbox")
                         if disk.get("moved"):
                             msg.append(f"📂 {disk['moved']} archivo(s) mudado(s) a la carpeta de su grupo")
+                        if disk.get("held"):
+                            msg.append(f"📂 Hay {disk['held']} archivo(s) por mudar: revísalo en Grupos → Acomodar ya")
                         if msg and self._window:
                             self._window.evaluate_js(f"window.onRbAuto && onRbAuto({json.dumps({'done': msg, 'asked': [], 'moves': 0})})")
                             self._window.evaluate_js(f"window.onGroups && onGroups({json.dumps(self._cfg.get('pl_groups') or {})})")

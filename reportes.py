@@ -36,6 +36,13 @@ def _write_txt(analysis, cfg):
             continue  # playlist todavía sin analizar: no tocar su .txt
         folder = Path(pl["folder"])
         txt = folder / TXT_NAME
+        if pl.get("list_only"):  # solo lista: no tiene carpeta propia, así que tampoco informe
+            try:
+                if txt.exists() and not any(p.get("folder") == pl["folder"] and p is not pl for p in analysis):
+                    txt.unlink()
+            except OSError:
+                pass
+            continue
         here = [r for r in pl["tracks"] if r["status"] == "ok" and r["source"]
                 and str(Path(r["source"]).parent) == pl["folder"]]
         here_ids = {id(r) for r in here}

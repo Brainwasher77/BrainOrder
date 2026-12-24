@@ -46,7 +46,8 @@ def audio_files(root):
 
 def plan(analysis, roots, dest_root, nopl_dir, keep_dirs=(), same_recording=None, stem_key=None):
     """-> {"ops": [(src, carpeta destino, nombre nuevo o None)], "dup_of": {src: el que se queda},
-           "by_root": {root: {"home", "nopl", "dup", "kept"}}, "homes": {src: carpeta}}
+           "by_root": {root: {"home", "nopl", "dup", "ask", "kept"}}, "homes": {src: carpeta},
+           "conflicts": [(src, la que ya está)]}  (mismo nombre y otra duración: no se mueve, se pregunta)
     analysis: el de BrainOrder (filas con source y dest_dir = carpeta hogar de la canción).
     keep_dirs: carpetas de playlists importadas desde esas carpetas (son su hogar: no se tocan).
     same_recording(a, b) -> bool; stem_key(nombre de archivo) -> clave «artista título» para reconocer
@@ -69,10 +70,11 @@ def plan(analysis, roots, dest_root, nopl_dir, keep_dirs=(), same_recording=None
         for f in fs:
             if Path(f).suffix.lower() in AUDIO_EXT and not f.startswith("."):
                 have.setdefault(stem_key(f), []).append(os.path.join(d, f))
-    ops, dup_of, by_root, planned, planned_by = [], {}, {}, set(), {}
+    ops, dup_of, by_root, planned, planned_by, conflicts = [], {}, {}, set(), {}, []
+    by_target = {}  # destino -> archivo que entra ahí en esta vuelta
     dupdir = os.path.join(dest_root, "_duplicados")
     for root in roots:
-        n = by_root.setdefault(str(root), {"home": 0, "nopl": 0, "dup": 0, "kept": 0})
+        n = by_root.setdefault(str(root), {"home": 0, "nopl": 0, "dup": 0, "ask": 0, "kept": 0})
         # lo que esa carpeta ya tenía apartado en su propio _duplicados: al _duplicados de tu carpeta
         # (así la carpeta queda vacía y se puede quitar)
         for d, ds, fs in os.walk(root):
@@ -94,8 +96,11 @@ def plan(analysis, roots, dest_root, nopl_dir, keep_dirs=(), same_recording=None
             home = homes.get(_k(src))
             if home is None:
                 twins = have.get(stem_key(name), [])
-                # la misma grabación primero; si no, cualquiera con el mismo nombre (también es repetida)
-                twin = next((t for t in twins if same_recording(src, t)), twins[0] if twins else None)
+                twin = next((t for t in twins if same_recording(src, t)), None)
+                if twins and not twin:  # mismo nombre, otra duración
+                    conflicts.append((src, twins[0]))
+                    n["ask"] += 1
+                    continue
                 if twin:
                     ops.append((src, os.path.join(dupdir, "_Sin Playlist"), _free(dupdir + os.sep + "_Sin Playlist", name, planned)))
                     dup_of[src] = twin
@@ -106,7 +111,12 @@ def plan(analysis, roots, dest_root, nopl_dir, keep_dirs=(), same_recording=None
                 dest, kind = home, "home"
             target = os.path.join(dest, name)
             if os.path.exists(target) or _k(target) in planned:
-                # ya hay una con ese nombre (en el disco o una que entra en esta misma vuelta): repetida
+                # ya hay una con ese nombre (en el disco o una que entra en esta misma vuelta)
+                other = target if os.path.exists(target) else by_target.get(_k(target), target)
+                if not same_recording(src, other):
+                    conflicts.append((src, target))
+                    n["ask"] += 1
+                    continue
                 sub = os.path.join(dupdir, Path(dest).name)
                 ops.append((src, sub, _free(sub, name, planned)))
                 dup_of[src] = target if os.path.exists(target) else planned_by.get(_k(target), target)
@@ -114,9 +124,10 @@ def plan(analysis, roots, dest_root, nopl_dir, keep_dirs=(), same_recording=None
                 continue
             planned.add(_k(target))
             planned_by[_k(target)] = target
+            by_target[_k(target)] = src
             ops.append((src, dest, None))
             n[kind] += 1
-    return {"ops": ops, "dup_of": dup_of, "by_root": by_root, "homes": homes}
+    return {"ops": ops, "dup_of": dup_of, "by_root": by_root, "homes": homes, "conflicts": conflicts}
 
 
 def _free(dest, name, planned):

@@ -255,6 +255,48 @@ def resolve_folder(dest_root: Path, playlist_name: str, _cache={}) -> Path:
     return best
 
 
+def own_folders(items, parent_of):
+    """Una carpeta por playlist: {id: carpeta}. items [{"id", "name", "folder"?}] en orden de prioridad;
+    parent_of(item) -> carpeta donde va (la de su grupo). resolve_folder reconoce la carpeta aunque le falte el
+    emoji o una tilde; si por eso dos playlists DISTINTAS («Tech House» y «Tech House ☀️») caían en la misma, se la
+    queda la que se llama igual que la carpeta (o la de más prioridad) y las demás usan la suya, con su nombre."""
+    fold = lambda s: unicodedata.normalize("NFC", str(s)).casefold()  # noqa: E731
+    out, taken, claims = {}, set(), {}
+    for p in items:
+        if p.get("folder"):
+            out[p["id"]] = p["folder"]
+            taken.add(fold(path_key(p["folder"])))
+        else:
+            f = resolve_folder(parent_of(p), p["name"])
+            claims.setdefault(fold(path_key(f)), []).append((p, f))
+    rest = []
+    for k, ps in claims.items():
+        win = None
+        if k not in taken:
+            win = next((x for x in ps if fold(safe_name(x[0]["name"])) == fold(x[1].name)), ps[0])
+            out[win[0]["id"]] = str(win[1])
+            taken.add(k)
+        rest += [x for x in ps if x is not win]
+    for p, _ in rest:
+        out[p["id"]] = str(Path(parent_of(p)) / safe_name(p["name"]))
+    return out
+
+
+def nopl_dir(cfg):
+    """Carpeta de las canciones que no son de ninguna playlist."""
+    mine = [d for d in cfg.get("noplaylist_dirs") or [] if os.path.isdir(d)]
+    if mine:
+        return str(mine[0])
+    root = Path(cfg["dest_root"])
+    try:
+        for d in root.iterdir():
+            if d.is_dir() and re.sub(r"[^a-z]", "", d.name.lower()) in ("sinplaylist", "sinplaylists", "noplaylist"):
+                return str(d)
+    except OSError:
+        pass
+    return str(root / "_Sin Playlist")
+
+
 _AND = re.compile(r"\b(y|e|x|und|et|vs|feat|ft|featuring|with|con)\b")
 
 
@@ -519,8 +561,10 @@ def maybe_have(row):
 def analyze(playlists, cfg, progress=None, alt=None):
     """Cruza playlists de Spotify con los archivos locales, sin duplicar archivos.
 
-    Cada canción tiene UN solo archivo. Su carpeta "hogar" es la de la primera playlist
-    donde aparece, según la prioridad de Reglas (por defecto Me gusta va de última). Estados por fila:
+    Cada ARCHIVO tiene UN solo hogar: la carpeta de la playlist con más prioridad entre todas las que lo usan
+    (por defecto Me gusta va de última), venga de Spotify, de Rekordbox o de una carpeta. Hasta la 2.60.1 el hogar se
+    decidía por canción (ISRC o id) y el mismo archivo tenía dos: cada Organizar lo mudaba al otro.
+    Las playlists «solo lista» nunca son hogar. Estados por fila:
       ok         -> el archivo está en su carpeta hogar
       elsewhere  -> ya lo tienes en otra carpeta; se usa ahí, no se copia
       inbox      -> está en descargas; Organizar lo MUEVE a su carpeta hogar
@@ -597,11 +641,14 @@ def analyze(playlists, cfg, progress=None, alt=None):
     # (por defecto: orden de Spotify y Me gusta al final)
     ordered = reglas.ordered_playlists(playlists, rules)
     # las playlists de una carpeta tuya (importadas) usan esa carpeta; las demás, la de tu carpeta de playlists
-    folders = {pl["id"]: pl.get("folder") or str(resolve_folder(dest_root, pl["name"])) for pl in playlists}
+    folders = own_folders(ordered, lambda p: dest_root)
+    lists = {pl["id"] for pl in playlists if reglas.list_only(rules, pl)}
+    homes_pl = [pl for pl in ordered if pl["id"] not in lists]  # las que sí pueden ser hogar
+    nopl = nopl_dir(cfg)
     # la misma canción puede venir de varias fuentes (Spotify, Deezer, archivos): se une por ISRC
     hk = lambda t: ("isrc:" + t["isrc"].upper()) if t.get("isrc") else t["id"]
     home, home_name = {}, {}
-    for pl in ordered:
+    for pl in homes_pl:
         folder = folders[pl["id"]]
         for t in pl["tracks"]:
             if hk(t) not in home:
@@ -635,7 +682,7 @@ def analyze(playlists, cfg, progress=None, alt=None):
             # entre varias copias de la misma canción: la analizada con Mixed In Key primero (MIK no
             # vuelve a escribir en otra copia de algo que ya tiene en su colección)
             rank = lambda f, ex=ex: (f.extras != ex, not _is_mik(f.path), not f.path.startswith(dest_s)) + _rank(f)
-            hdir = home[hk(t)]
+            hdir = home.get(hk(t))  # None: solo está en listas (ver abajo)
             in_inbox = [m for m in matches if m.path.startswith(inbox_s)]
             owned = [m for m in matches if m not in in_inbox]
             in_home = [m for m in owned if m.dir == hdir]
@@ -664,7 +711,7 @@ def analyze(playlists, cfg, progress=None, alt=None):
                 "status": status,
                 "source": src.path if src else None,
                 "dest_dir": hdir,
-                "home_name": home_name[hk(t)],
+                "home_name": home_name.get(hk(t), ""),
                 "inbox_dups": [d.path for d in dups],
                 **({"via_deezer": via} if via else {}),
                 **({"added_at": t["added_at"]} if t.get("added_at") else {}),
@@ -672,10 +719,41 @@ def analyze(playlists, cfg, progress=None, alt=None):
                 **_harm(src),
             })
         out.append({"id": pl["id"], "name": pl["name"], "folder": folder_s, "tracks": rows,
-                    "liked": pl.get("liked", False)})
+                    "liked": pl.get("liked", False), **({"list_only": True} if pl["id"] in lists else {})})
+    _one_home(out, [pl["id"] for pl in homes_pl], folders, lists, nopl)
     if progress and done_tracks:
         progress(f"Cruzando canciones: {done_tracks}/{done_tracks} ✓", 1.0)
     save_durations()
     import armonia
     armonia.save()
     return out
+
+
+def _one_home(out, order, folders, lists, nopl):
+    """Un archivo, un hogar. Mira qué archivo usa cada fila y le pone a TODAS las filas de ese archivo la misma
+    carpeta: la de la playlist con más prioridad que lo usa. Si solo está en listas, se queda donde está (salvo que
+    esté en la carpeta de una lista: esas no son carpetas de música y va a la de «sin playlist»)."""
+    by_id = {a["id"]: a for a in out}
+    home = {}
+    for pid in order:
+        a = by_id.get(pid)
+        for r in a["tracks"] if a else ():
+            if r["source"]:
+                home.setdefault(r["source"], (folders[pid], a["name"]))
+    list_dirs = {path_key(folders[i]) for i in lists} - {path_key(f) for i, f in folders.items() if i not in lists}
+    for a in out:
+        for r in a["tracks"]:
+            src = r["source"]
+            if not src:
+                if r["dest_dir"] is None:
+                    r["dest_dir"], r["home_name"] = nopl, "Sin playlist"
+                continue
+            here = os.path.dirname(src)
+            if src in home:
+                r["dest_dir"], r["home_name"] = home[src]
+            elif r["status"] == "inbox" or path_key(here) in list_dirs:
+                r["dest_dir"], r["home_name"] = nopl, "Sin playlist"
+            else:
+                r["dest_dir"], r["home_name"] = here, os.path.basename(here)
+            if r["status"] != "inbox":
+                r["status"] = "ok" if path_key(here) == path_key(r["dest_dir"]) else "elsewhere"
