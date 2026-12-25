@@ -109,8 +109,11 @@ def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None, skip=()
         if tick:
             tick(i, force=i == len(analysis))  # avance: aquí se mira el disco playlist por playlist
         to = a.get("folder")
-        if not to or a.get("ignored") or a["id"] in dir_pids or not inside(to, dest):
+        if not to or a.get("ignored") or not inside(to, dest):
             continue
+        fixed = a["id"] in dir_pids  # playlist que ES una carpeta tuya: la carpeta se muda aparte (_mirror_plan)
+        if fixed and (a["id"] not in tree or _norm(parent_for(dest, tree[a["id"]])) != _norm(os.path.dirname(to))):
+            continue  # primero se muda la carpeta; su música suelta, en la vuelta siguiente
         if a.get("list_only"):  # una lista no tiene música propia: la que quedó en su carpeta va a «sin playlist»
             for r in a.get("tracks") or []:
                 src, home = r.get("source"), r.get("dest_dir")
@@ -120,10 +123,10 @@ def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None, skip=()
             continue
         files = {}
         cands = []
-        old = prev.get(a["id"])
+        old = None if fixed else prev.get(a["id"])
         if old:
             cands.append(old)
-        if a["id"] in tree or old:
+        if (a["id"] in tree or old) and not fixed:
             flat = resolve(dest, a["name"]) if resolve else dest / safe_name(a["name"])
             cands.append(str(flat))
         for c in cands:
@@ -146,7 +149,8 @@ def plan(analysis, cfg, dir_pids=(), resolve=None, pinned=(), tick=None, skip=()
                         and _norm(src) not in skip and os.path.isfile(src) and _norm(os.path.dirname(src)) != _norm(to):
                     files.setdefault(str(src), os.path.dirname(src))
         if not files:
-            settled[a["id"]] = to
+            if not fixed:
+                settled[a["id"]] = to
             continue
         froms = sorted(set(files.values()))
         moves.append({"pid": a["id"], "name": a["name"], "from": froms[0], "froms": froms, "to": to,

@@ -2129,6 +2129,10 @@ const searchBox = () => `<input class="search" placeholder="Buscar canción o ar
 // re-dibujaba la vista y el buscador perdía el foco a mitad de palabra.
 function renderMain(){
   const a = document.activeElement, m0 = $('main');
+  // Reglas: con el menú de una playlist abierto no se redibuja (se cerraba solo antes de poder elegir); se hace al soltarlo
+  if(S.view==='rules' && a && a.tagName==='SELECT' && a.closest('.prow') && m0.contains(a)){
+    if(!a.dataset.wait){ a.dataset.wait = '1'; a.addEventListener('blur', ()=>setTimeout(render, 0), {once:true}); }
+    return; }
   const keep = a && m0 && m0.contains(a) && a.tagName==='INPUT' && /^(text|search|number|)$/.test(a.type||'') ?
     {id: a.id, ph: a.placeholder, s: a.selectionStart, e: a.selectionEnd} : null;
   renderMainCore();
@@ -4364,11 +4368,11 @@ function rulesView(){
   </section>
 
   <section><h3>🏠 Prioridad de playlists</h3>
-    <p class="hint">Cuando una canción está en varias playlists, su archivo vive en la carpeta de la <b>primera</b> de esta lista. Arrastra o usa las flechas. «Solo lista»: se sincroniza igual, pero nunca es la carpeta de una canción (para favoritas, Shazam o listas de revisión). «Ignorar» la saca de todo.</p>
-    ${order.length ? order.map((id,k)=>{ const ign=(r.playlist_mode[id]==='ignorar'), li=!ign&&(r.playlist_mode[id]==='lista'||(!r.playlist_mode[id]&&((S.analysis||[]).find(x=>x.id===id)||{}).list_only)); return `<div class="prow${ign?' ign':''}" draggable="true" data-k="${k}"
-        ondragstart="RL.drag=${k};this.classList.add('drag')" ondragend="this.classList.remove('drag')"
+    <p class="hint">Cuando una canción está en varias playlists, su archivo vive en la carpeta de la <b>primera</b> de esta lista. Arrastra desde ⋮⋮ o usa las flechas. «Solo lista»: se sincroniza igual, pero su carpeta solo guarda lo que no está en ninguna otra playlist (para favoritas o Shazam). «Ignorar» la saca de todo.</p>
+    ${rlLists().length ? `<div class="box" style="margin-bottom:12px"><b>En «Solo lista»:</b> ${rlLists().map(id=>esc(plName(id))).join(' · ')}<br><button style="margin-top:8px" onclick="rlNoLists()">Pasar ${rlLists().length===1?'esta':'estas '+rlLists().length} a «Organizar»</button></div>` : ''}
+    ${order.length ? order.map((id,k)=>{ const ign=(r.playlist_mode[id]==='ignorar'), li=!ign&&(r.playlist_mode[id]==='lista'||(!r.playlist_mode[id]&&((S.analysis||[]).find(x=>x.id===id)||{}).list_only)); return `<div class="prow${ign?' ign':''}" data-k="${k}"
         ondragover="event.preventDefault()" ondrop="event.preventDefault();rlMove(RL.drag,${k})">
-        <span class="hd">⋮⋮</span><span class="ix mono">${k+1}</span><span class="nm">${esc(plName(id))}</span>
+        <span class="hd" draggable="true" title="Arrastra para cambiar la prioridad" ondragstart="RL.drag=${k};event.dataTransfer.setDragImage(this.parentNode,10,10);this.parentNode.classList.add('drag')" ondragend="this.parentNode.classList.remove('drag')">⋮⋮</span><span class="ix mono">${k+1}</span><span class="nm">${esc(plName(id))}</span>
         <button class="ghost ib sq" onclick="rlMove(${k},${k-1})" ${k===0?'disabled':''} title="Subir">${IC.up}</button>
         <button class="ghost ib sq" onclick="rlMove(${k},${k+1})" ${k===order.length-1?'disabled':''} title="Bajar">${IC.down}</button>
         <select onchange="rlMode(${jsq(id)},this.value)"><option value="organizar"${ign||li?'':' selected'}>Organizar</option><option value="lista"${li?' selected':''}>Solo lista</option><option value="ignorar"${ign?' selected':''}>Ignorar</option></select></div>`; }).join('')
@@ -4400,7 +4404,10 @@ function rlPreviewHtml(pv){
 async function rlAddDir(){ const p = await api().pick_folder(S.settings.dest_root); if(p && !RL.r.exclude_dirs.includes(p)){ RL.r.exclude_dirs.push(p); rlDirty(); render(); } }
 function rlDelDir(k){ RL.r.exclude_dirs.splice(k,1); rlDirty(); render(); }
 function rlMove(a,b){ const o=RL.r.playlist_order; if(a==null||b<0||b>=o.length||a===b) return; const [x]=o.splice(a,1); o.splice(b,0,x); rlDirty(); render(); }
-function rlMode(id,v){ RL.r.playlist_mode[id]=v; rlDirty(); render(); }
+function rlMode(id,v){ RL.r.playlist_mode[id]=v; rlDirty(); if(document.activeElement) document.activeElement.blur(); render(); }
+// las que marcaste «Solo lista» (Grillas por revisar y la de cues no cuentan: la app las reconoce sola)
+function rlLists(){ return RL.r.playlist_order.filter(id=>RL.r.playlist_mode[id]==='lista'); }
+function rlNoLists(){ rlLists().forEach(id=>{ RL.r.playlist_mode[id]='organizar'; }); rlDirty(); render(); toast('Listo. Ahora dale «Guardar y aplicar», abajo.'); }
 // ---------- revisión de la configuración (2.61.0) ----------
 let RV = null;
 async function rvLoad(){ try{ const r = await api().config_review(); RV = r.ok ? r.tips : null; }catch(e){ RV = null; } if(S.view==='rules') render(); }

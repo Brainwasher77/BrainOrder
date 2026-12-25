@@ -564,7 +564,7 @@ def analyze(playlists, cfg, progress=None, alt=None):
     Cada ARCHIVO tiene UN solo hogar: la carpeta de la playlist con más prioridad entre todas las que lo usan
     (por defecto Me gusta va de última), venga de Spotify, de Rekordbox o de una carpeta. Hasta la 2.60.1 el hogar se
     decidía por canción (ISRC o id) y el mismo archivo tenía dos: cada Organizar lo mudaba al otro.
-    Las playlists «solo lista» nunca son hogar. Estados por fila:
+    Las «Solo lista» van de últimas y las listas de trabajo (Grillas por revisar) nunca son hogar. Estados por fila:
       ok         -> el archivo está en su carpeta hogar
       elsewhere  -> ya lo tienes en otra carpeta; se usa ahí, no se copia
       inbox      -> está en descargas; Organizar lo MUEVE a su carpeta hogar
@@ -691,7 +691,10 @@ def analyze(playlists, cfg, progress=None, alt=None):
                 status, src = "ok", sorted(in_home, key=rank)[0]
                 dups = in_inbox
             elif owned:
-                status, src = "elsewhere", sorted(owned, key=rank)[0]
+                # de varias copias, la que ya vive en la carpeta de esta playlist: si no, cada vuelta elegía otra
+                # y Organizar las iba turnando de carpeta
+                mine = lambda f, rank=rank: (rank(f)[0], f.dir != folder_s) + rank(f)
+                status, src = "elsewhere", sorted(owned, key=mine)[0]
                 dups = in_inbox
             elif in_inbox:
                 ordered_in = sorted(in_inbox, key=rank)

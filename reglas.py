@@ -2,7 +2,7 @@
 
 - Exclusiones: carpetas y patrones que BrainOrder nunca lee, mueve ni cuenta.
 - Prioridad de playlists: la primera de la lista donde aparece una canción es su carpeta «hogar».
-- Modo por playlist: «organizar» (normal), «lista» (se usa y se sincroniza, pero nunca es la carpeta de una canción)
+- Modo por playlist: «organizar» (normal), «lista» (se usa y se sincroniza, pero solo guarda las canciones que no están en ninguna otra playlist)
   o «ignorar» (no se analiza, no tiene carpeta, no toca Rekordbox).
 - Comparación: tolerancia de duración y formato preferido cuando hay copias repetidas.
 """
@@ -125,14 +125,16 @@ class Excluder:
 def ordered_playlists(playlists, rules):
     """Playlists en orden de prioridad para elegir la carpeta hogar.
     Primero las que el usuario ordenó; luego las nuevas en el orden de Spotify; Me gusta al final
-    salvo que el usuario la haya ubicado."""
+    salvo que el usuario la haya ubicado. Las marcadas «Solo lista» van después de todas: su carpeta solo se queda
+    con lo que no está en ninguna otra (2.61.2; en la 2.61.0 eso iba a «_Sin Playlist» y no debía)."""
+    modes = rules.get("playlist_mode") or {}
     order = {pid: i for i, pid in enumerate(rules.get("playlist_order") or [])}
     n = len(order)
     first = set(rules.get("_first") or [])  # las de tus subcarpetas de Rekordbox: su carpeta se queda con su música
 
     def key(ip):
         i, p = ip
-        f = 0 if p["id"] in first else 1
+        f = 2 if modes.get(p["id"]) == "lista" else 0 if p["id"] in first else 1
         if p["id"] in order:
             return (f, order[p["id"]], 0)
         return (f, n + (10_000 if p.get("liked") or p["id"] == "liked" else 0) + i, 0)
@@ -154,10 +156,9 @@ def is_work_name(name):
 
 
 def list_only(rules, pl):
-    """¿Esta playlist es solo una lista (nunca la carpeta de una canción)? La que marcaste «Solo lista» en Reglas
-    y las listas de trabajo, salvo que las hayas puesto en «Organizar» a mano."""
-    mode = (rules.get("playlist_mode") or {}).get(pl.get("id"))
-    return mode == "lista" or (mode is None and is_work_name(pl.get("name")))
+    """¿Es una lista de trabajo (nunca la carpeta de una canción)? Las reconoce por el nombre, salvo que las hayas
+    puesto en «Organizar» a mano. Las que marcas «Solo lista» no entran aquí: van de últimas en ordered_playlists."""
+    return is_work_name(pl.get("name")) and (rules.get("playlist_mode") or {}).get(pl.get("id")) != "organizar"
 
 
 # ---------------------------------------------------------------- calidad

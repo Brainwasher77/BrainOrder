@@ -116,7 +116,25 @@ assert (R / "Rock" / "Clasicos" / "Queen - Uno.mp3").exists() and (R / "_Sin Pla
 assert not G.exists() and organize(o, data)[0] is None
 assert next(a for a in an if a["id"] == "g").get("list_only")
 r = {"playlist_mode": {"g": "organizar"}}
-assert not reglas.list_only(r, data[2]) and reglas.list_only({"playlist_mode": {"sp": "lista"}}, data[0])
+assert not reglas.list_only(r, data[2]) and not reglas.list_only({"playlist_mode": {"sp": "lista"}}, data[0])
+# «Solo lista» (2.61.2): va de última, y lo que solo está en ella se queda en SU carpeta (no en _Sin Playlist)
+L = TMP / "L"
+for d, n in (("_Sin Playlist", "Solo - Ella"), ("Orden/Favoritas", "En - Las Dos"), ("Orden/Favoritas", "De - Mi Carpeta")):
+    (L / d).mkdir(parents=True, exist_ok=True)
+    (L / d / f"{n}.mp3").write_bytes(n.encode())
+(L / "Organizar" / "Desembale").mkdir(parents=True)
+ella, dos_, mia = (FC.track_for(str(L / f"{n}.mp3")) for n in ("Solo - Ella", "En - Las Dos", "De - Mi Carpeta"))
+entry = {"name": "Desembale", "path": str(L / "Organizar" / "Desembale")}
+pid = FC.entry_pid(entry)
+cfg = {"dest_root": str(L), "inbox": str(TMP / "nada"), "library_roots": [], "pl_dirs": {}, "folder_playlists": [entry],
+       "rules": {"playlist_order": ["f", "x", pid], "playlist_mode": {"f": "lista"}}, "rb_tree": {"f": ["Orden"], "x": ["Pop"], pid: ["Organizar"]}}
+data = [{"id": "f", "name": "Favoritas", "tracks": [ella, dos_, mia]}, {"id": "x", "name": "House", "tracks": [dos_]},
+        {"id": pid, "name": "Desembale", "folder": entry["path"], "tracks": [mia]}]
+o = api(cfg)
+organize(o, data)
+assert {str(Path(p).relative_to(L)) for p in where(L)} == {"Orden/Favoritas/Solo - Ella.mp3", "Pop/House/En - Las Dos.mp3",
+                                                           "Organizar/Desembale/De - Mi Carpeta.mp3"}, where(L)
+assert organize(o, data)[0] is None
 assert reglas.clean({"playlist_mode": {"a": "lista", "b": "raro"}})[0]["playlist_mode"] == {"a": "lista"}
 print("prioridad y listas ok")
 
@@ -205,6 +223,25 @@ cfg = {"dest_root": "/m", "rb_keep": ["s", "muerta"], "sources": {"archivos": {"
 assert [t["id"] for t in revision.tips(cfg, an)] == ["formats", "big_lists", "keep", "dead", "files_source"]
 revision.apply(cfg, an, {"formats": True, "big_lists": ["fav"], "keep": ["s"], "dead": True, "files_source": True})
 assert cfg["rules"]["format_order"] == ["aiff", "wav", "flac", "mp3", "m4a"] and cfg["rb_keep"] == []
+# dos copias de la misma canción y una playlist con más prioridad a la que le falta: no se turnan de carpeta (2.61.2)
+V = TMP / "V"
+for d, n in (("Orden/Shazam", "Hot N Juicy - Horny (98 Radio Edit)"), ("Electronica/La nevera", "Mousse T - Horny (98 Radio Edit)")):
+    (V / d).mkdir(parents=True, exist_ok=True)
+    (V / d / f"{n}.mp3").write_bytes(n[:9].encode())  # mismo tamaño: empate
+sh = {"id": "s1", "name": "Horny - 98 Radio Edit", "artists": ["Hot N Juicy", "Mousse T"], "album": "", "url": "", "isrc": "X1", "duration_ms": 0}
+cfg2 = {"dest_root": str(V), "inbox": str(TMP / "nada"), "library_roots": [], "pl_dirs": {}, "folder_playlists": [],
+       "rules": {"playlist_order": ["m", "s", "n"]}, "rb_tree": {"s": ["Orden"], "n": ["Electronica"], "m": ["Organizar"]}}
+data2 = [{"id": "m", "name": "Papacho", "tracks": [{**sh, "id": "m1", "name": "Horny Ninety Eight - Otra Cosa"}]},
+         {"id": "s", "name": "Shazam", "tracks": [sh]}, {"id": "n", "name": "La nevera",
+         "tracks": [{**sh, "id": "n1", "name": "Horny (98 Radio Edit)", "artists": ["Mousse T"], "isrc": ""}]}]
+o, seen = api(cfg2), []
+for _ in range(4):
+    organize(o, data2)
+    seen.append(sorted(where(V)))
+assert seen[1] == seen[2] == seen[3], seen
+only_g = [{"id": "h", "name": "House", "folder": "/m/H", "tracks": rows(900, "/m/H")},
+          {"id": "g", "name": "BrainOrder · Grillas por revisar", "folder": "/m/G", "list_only": True, "tracks": rows(900, "/m/H")}]
+assert not [t for t in revision.tips({"dest_root": "/m", "rules": {"format_order": ["wav", "mp3"]}}, only_g) if t["id"] == "big_lists"]
 assert cfg["rules"]["playlist_mode"] == {"fav": "lista"} and cfg["rules"]["playlist_order"] == ["fav", "s"]
 assert not cfg["sources"]["archivos"]["enabled"]
 assert mismo_nombre.alive({"name_conflicts": [{"src": "/no", "other": "/no2"}]}) == []

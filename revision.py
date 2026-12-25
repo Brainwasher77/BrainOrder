@@ -6,7 +6,7 @@ import reglas
 from plataforma import path_key
 
 LOSSLESS = ("wav", "aiff", "flac")
-BIG, SHARED = 400, 0.6  # playlist grande cuya música está casi toda en otras playlists
+BIG, SHARED = 400, 0.6  # playlist grande cuya música está casi toda en otras playlists (sin contar las listas)
 
 
 def tips(cfg, analysis):
@@ -20,22 +20,25 @@ def tips(cfg, analysis):
                     "why": "Hoy, entre dos copias iguales, el formato favorece al MP3."})
     # listas grandes que son la carpeta de canciones que también están en playlists más específicas
     count = {}
-    for p in pls:
+    modes = rules.get("playlist_mode") or {}
+    real = [p for p in pls if not p.get("list_only") and modes.get(p["id"]) != "lista"]
+    for p in real:
         for s in {r["source"] for r in p.get("tracks") or [] if r.get("source")}:
             count[s] = count.get(s, 0) + 1
     big = []
-    for p in pls:
+    for p in real:
         src = {r["source"] for r in p.get("tracks") or [] if r.get("source")}
         mine = {r["source"] for r in p.get("tracks") or [] if r.get("source") and r.get("dest_dir") == p.get("folder")}
         shared = sum(1 for s in mine if count[s] > 1)
-        if len(src) >= BIG and mine and shared >= SHARED * len(mine) and not p.get("list_only") and not p.get("liked"):
+        if len(src) >= BIG and mine and shared >= SHARED * len(mine) and not p.get("liked"):
             big.append((shared, p))
     big.sort(key=lambda x: -x[0])
     if big:
         out.append({"id": "big_lists", "title": "Usar estas playlists grandes como «Solo lista»", "on": False,
-                    "names": [f"{p['name']} ({n} canciones irían a otra carpeta)" for n, p in big],
+                    "names": [f"{p['name']} ({n} canciones irían a la carpeta de otra playlist)" for n, p in big],
                     "pids": [p["id"] for _, p in big],
-                    "why": "Se quedan con la carpeta de canciones que también están en playlists más específicas."})
+                    "why": "Hoy guardan canciones que también están en playlists más específicas. Lo que solo está en ellas "
+                           "se queda en su carpeta."})
     keep = [x for x in cfg.get("rb_keep") or [] if x in ids]
     if keep:
         out.append({"id": "keep", "title": "Volver a actualizar en Rekordbox las playlists en «dejar así»", "on": False,
