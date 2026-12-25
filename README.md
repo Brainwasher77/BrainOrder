@@ -146,6 +146,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.62.0 (Notificaciones):** los avisos de la esquina se quedan hasta que los cierras con la × (o «Cerrar todos»); con un clic se abren completos. Se ven los 3 más nuevos y todos quedan en «Notificaciones» (los últimos 300, también al volver a abrir la app; se guardan como texto en `avisos.json`). Un aviso de algo en curso («Moviendo…») lo reemplaza el siguiente.
+
 **2.61.2:** en Reglas, un botón pasa todas las «Solo lista» a «Organizar», y el menú de cada playlist ya no se cierra solo si la app se redibuja. Además, las canciones que solo están en una playlist «Solo lista» se quedan en su carpeta (la 2.61.0 las mandaba a `_Sin Playlist`; al Organizar vuelven a su sitio). Las playlists que son una carpeta tuya también recuperan su música, y la Revisión ya no propone como «Solo lista» una playlist cuya música no está en otra.
 
 **2.61.0 (un archivo, un hogar):**

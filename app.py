@@ -26,6 +26,7 @@ import grupos  # noqa: E402
 import mismo_nombre  # noqa: E402
 import tildes  # noqa: E402
 import anios  # noqa: E402
+import avisos  # noqa: E402
 import orden  # noqa: E402
 import destinos  # noqa: E402
 import mik_dj  # noqa: E402
@@ -1941,6 +1942,13 @@ class Api:
         self._cfg["ui"] = cur
         config.save(self._cfg)
         return {"ok": True, "ui": {**UI_DEFAULTS, **cur}}
+
+    # ---------- notificaciones (los avisos de la esquina) ----------
+    def notices(self):
+        return {"ok": True, "items": avisos.load()}
+
+    def notices_save(self, items):
+        return {"ok": True, "count": len(avisos.save(items))}
 
     def set_stats_hidden(self, pid, hidden=True):
         """Ocultar (o volver a mostrar) una playlist de tus estadísticas y conteos. La playlist sigue funcionando

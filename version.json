@@ -1,5 +1,5 @@
 {
-  "version": "2.61.2",
-  "build": 150,
-  "notes": "Las canciones que solo están en una playlist «Solo lista» vuelven a su carpeta en vez de quedar en _Sin Playlist, y las playlists que son una carpeta tuya también recuperan su música. En Reglas, un botón pasa todas las «Solo lista» a «Organizar» y el menú de cada playlist ya no se cierra solo."
+  "version": "2.62.0",
+  "build": 151,
+  "notes": "Los avisos de la esquina ya no se van solos: se cierran con la ×, con un clic se leen completos, y todos quedan guardados en la sección nueva «Notificaciones»."
 }

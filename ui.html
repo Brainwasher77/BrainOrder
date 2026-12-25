@@ -235,11 +235,9 @@ button.xl:hover{background:rgba(52,211,153,.1);border-color:#34d399}
 #pvBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:19;display:none;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:0 10px 30px rgba(0,0,0,.45);width:min(760px,calc(100vw - 32px))}
 #pvBar.on{display:flex}
 /* con el reproductor abierto, nada queda debajo de él: --pvh es su alto real (lo mide JS) */
-body.pv-on #main{padding-bottom:calc(var(--pvh,64px) + 26px)} body.pv-on .toast{bottom:calc(var(--pvh,64px) + 24px)}
+body.pv-on #main{padding-bottom:calc(var(--pvh,64px) + 26px)} body.pv-on #toasts{bottom:calc(var(--pvh,64px) + 24px);max-height:calc(100vh - var(--pvh,64px) - 48px)}
 body.pv-on .modal-bg{padding-bottom:calc(var(--pvh,64px) + 28px)}
 body.pv-on .modal{max-height:calc(100vh - var(--pvh,64px) - 68px)}
-.toast{max-height:calc(100vh - 36px);overflow:auto}
-body.pv-on .toast{max-height:calc(100vh - var(--pvh,64px) - 48px)}
 #pvBar .pvt{flex:1;min-width:0}
 #pvBar .pvt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 #pvBar .pvt span{font-size:11.5px;color:var(--mute)}
@@ -257,8 +255,25 @@ body.pv-on .toast{max-height:calc(100vh - var(--pvh,64px) - 48px)}
 .pv{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;line-height:0;border-radius:50%;margin-right:8px;margin-top:-1px;background:transparent;border:1px solid var(--line);color:var(--mute);flex:none}
 .pv .ic{width:10px;height:10px}
 .pv:hover,.pv.on{border-color:var(--acid);color:var(--acid)}
-.toast{position:fixed;bottom:18px;right:18px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 16px;max-width:420px;display:none;z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.4)}
-.toast.show{display:block}
+#toasts{position:fixed;bottom:18px;right:18px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-height:calc(100vh - 36px);overflow:auto;pointer-events:none}
+#toasts>*{pointer-events:auto;flex:none}
+.toast{position:relative;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 38px 12px 16px;width:380px;max-width:calc(100vw - 36px);cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.4);overflow-wrap:anywhere}
+.toast:hover{border-color:#3c4252}
+.toast .tx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* con botones (versión nueva): nunca se recorta, para que se vean */
+.toast.act .tx{display:block;max-height:50vh;overflow:auto}
+.toast.open{width:560px;cursor:default}
+.toast.open .tx{display:block;max-height:min(60vh,520px);overflow:auto;-webkit-user-select:text;user-select:text}
+.toast .tf{display:none;align-items:center;gap:8px;margin-top:10px;color:var(--mute);font-size:12px}
+.toast.open .tf{display:flex}
+.toast .tmore{color:var(--info);font-size:12px;margin-top:4px}
+.toast.open .tmore{display:none}
+.toast .tx0{position:absolute;top:7px;right:7px;width:24px;height:24px;color:var(--mute)}
+.tbar{display:flex;gap:6px} .tbar button{font-size:12px;padding:4px 10px;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.nt{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;margin-bottom:8px;overflow-wrap:anywhere}
+.nt.new{border-left:3px solid var(--acid)} .nt.err{border-left:3px solid var(--miss)}
+.nt .nh{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12px;margin-bottom:4px}
+.nt .nb{-webkit-user-select:text;user-select:text}
 .toast.err{border-color:var(--miss)}
 .grp{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px 3px;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);cursor:pointer;user-select:none}
 .grp:hover{color:var(--text)}
@@ -302,6 +317,7 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:12px}
   <div class="body">
     <aside>
       <div class="nav">
+        <a data-v="notices" onclick="show('notices')"><div class="row"><span class="name">🔔 Notificaciones</span><span class="cnt mono" id="nNot">–</span></div></a>
         <a data-v="missing" onclick="show('missing')"><div class="row"><span class="name">Faltan por descargar</span><span class="cnt mono" id="nMissing">–</span></div></a>
         <a data-v="organize" onclick="show('organize')"><div class="row"><span class="name">Listas para organizar</span><span class="cnt mono" id="nOrg">–</span></div></a>
         <a data-v="noplaylist" onclick="show('noplaylist')"><div class="row"><span class="name">Sin playlist</span><span class="cnt mono" id="nNoPl">–</span></div></a>
@@ -337,7 +353,7 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:12px}
 
 <div class="wm big" aria-hidden="true">@BRAINWASHERDJ</div><div class="wm" aria-hidden="true">BrainOrder by @BRAINWASHERDJ</div>
 <div class="modal-bg" id="mbg"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 <div id="pvBar"><button class="pvp ib" id="pvPlay" onclick="pvToggle()" title="Reproducir / pausar (barra espaciadora)"></button>
   <div class="pvt"><b id="pvName"></b><span id="pvInfo"></span><input type="range" id="pvSeek" min="0" max="1000" value="0" oninput="pvSeekTo(this.value)"></div>
   <span class="mono" id="pvTime" style="font-size:12px;color:var(--mute);white-space:nowrap">0:00</span>
@@ -472,8 +488,73 @@ async function cancelTask(k){
 }
 function taskErr(r){ if(r.cancelled){ toast(esc(r.error)); return; } if(r.spotify_paused !== undefined){ S.spPause = r.spotify_paused; renderCore(); } if(r.dup) toast(esc(r.error)); else toast(esc(r.error), true); }
 const warnHtml = r => (r && r.warnings && r.warnings.length) ? '<br><span style="color:var(--org)">' + r.warnings.map(esc).join('<br>') + '</span>' : '';
-function toast(msg, err){ const t=$('toast'); t.innerHTML=msg; t.className='toast show'+(err?' err':''); clearTimeout(t._t); t._t=setTimeout(()=>t.className='toast', err?9000:5000); }
-function modal(html){ $('modal').innerHTML = html; $('mbg').classList.add('show'); }
+// ---------- avisos (esquina) y Notificaciones ----------
+// Un aviso se queda hasta que lo cierras con la ×. Clic: se abre completo. Todos quedan en «Notificaciones».
+// NT.list: el más nuevo primero. html solo existe mientras la app está abierta; en el disco se guarda el texto.
+const NT = {list:[], open:[], id:0, loaded:false, q:'', only:false, SHOW:3, MAX:300};
+const ntText = h => { const d = document.createElement('template'); d.innerHTML = String(h??'').replace(/<br\s*\/?>|<\/(div|p|li|h3)>/gi, '\n'); return d.content.textContent.replace(/[ \t]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim(); };
+const ntWhen = t => { const d = new Date(t), h = d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}); return d.toDateString()===new Date().toDateString() ? 'hoy '+h : d.toLocaleDateString('es',{day:'numeric',month:'short'})+' '+h; };
+const ntGet = id => NT.list.find(x=>x.id===id);
+function toast(msg, err, key){
+  const text = ntText(msg); if(!text) return;
+  ntDropTmp();
+  let x = NT.open.map(ntGet).find(y=>y && (key ? y.key===key : y.text===text && y.err===!!err));
+  if(x){ // el mismo aviso otra vez: no se repite en pantalla, se cuenta
+    NT.list.splice(NT.list.indexOf(x),1); NT.open.splice(NT.open.indexOf(x.id),1);
+    x.n += key?0:1; x.t = Date.now(); x.html = String(msg); x.text = text;
+  } else x = {id:++NT.id, t:Date.now(), html:String(msg), text, err:!!err, n:1, seen:false, key:key||''};
+  x.tmp = !err && !key && text.endsWith('…');  // «Moviendo…»: lo reemplaza el aviso siguiente (el resultado)
+  NT.list.unshift(x); NT.list.length = Math.min(NT.list.length, NT.MAX); NT.open.unshift(x.id);
+  ntPaint(); ntSave();
+}
+function ntDropTmp(){ const n = NT.open.length; NT.open = NT.open.filter(id=>{ const x = ntGet(id); if(x && x.tmp) x.seen = true; return x && !x.tmp; }); return n !== NT.open.length; }
+function ntPaint(){
+  const box = $('toasts'); if(!box) return;
+  const ids = NT.open.slice(0, NT.SHOW), more = NT.open.length - ids.length;
+  const was = new Set([...box.querySelectorAll('.toast.open')].map(e=>+e.dataset.id));
+  box.innerHTML = (NT.open.length>1 ? `<div class="tbar">${more?`<button onclick="show('notices')">+${more} más en Notificaciones</button>`:''}<button onclick="ntCloseAll()">Cerrar todos</button></div>` : '')
+    + ids.slice().reverse().map(id=>{ const x = ntGet(id); return `<div class="toast${x.err?' err':''}${x.key?' act':''}${was.has(id)?' open':''}" data-id="${id}" onclick="ntOpen(event,${id})">
+      <button class="ghost ib tx0" onclick="event.stopPropagation();ntClose(${id})" title="Cerrar" aria-label="Cerrar aviso">${IC.x}</button><div class="tx">${x.html}</div><div class="tmore" style="display:none">Clic para leerlo completo</div>
+      <div class="tf"><span>${ntWhen(x.t)}${x.n>1?` · ${x.n} veces`:''}</span><span style="flex:1"></span><button class="ghost" onclick="event.stopPropagation();ntCopy(${id})">Copiar</button><button class="ghost" onclick="event.stopPropagation();ntFold(${id})">Reducir</button></div></div>`; }).join('');
+  box.querySelectorAll('.toast:not(.open):not(.act)').forEach(e=>{ const t = e.querySelector('.tx'); if(t.scrollHeight > t.clientHeight+2) e.querySelector('.tmore').style.display = ''; });
+  ntCount();
+  if(S.view==='notices') ntList();
+}
+function ntCount(){ const n = NT.list.filter(x=>!x.seen).length, e = $('nNot'); if(e) e.innerHTML = n ? `<span style="color:var(--acid)">${n} nueva${n!==1?'s':''}</span>` : (NT.list.length||'–'); }
+function ntOpen(ev, id){
+  if(ev.target.closest('a,button,input,select')) return;  // los enlaces y botones del aviso hacen lo suyo
+  const e = ev.currentTarget; if(e.classList.contains('open')) return;
+  e.classList.add('open'); const x = ntGet(id); if(x && !x.seen){ x.seen = true; ntCount(); ntSave(); }
+}
+function ntFold(id){ const e = document.querySelector(`.toast[data-id="${id}"]`); if(e){ e.classList.remove('open'); ntPaint(); } }
+function ntClose(id){ const x = ntGet(id); if(x) x.seen = true; NT.open = NT.open.filter(i=>i!==id); ntPaint(); ntSave(); }
+function ntCloseKey(key){ const x = NT.list.find(y=>y.key===key); if(x) ntClose(x.id); }
+function ntCloseAll(){ NT.open.forEach(id=>{ const x = ntGet(id); if(x) x.seen = true; }); NT.open = []; ntPaint(); ntSave(); }
+async function ntCopy(id){ const x = ntGet(id); if(!x) return; const r = await api().copy_text(x.text); const b = document.querySelector(`[data-id="${id}"] .tf button, .nt[data-id="${id}"] .nc`); if(b) b.textContent = r.ok ? 'Copiado ✓' : 'No se pudo'; }
+let ntT = null;
+function ntSave(){ if(!NT.loaded) return; clearTimeout(ntT); ntT = setTimeout(()=>{ try{ api().notices_save(NT.list.map(({t,text,err,n,seen})=>({t,text,err,n,seen}))); }catch(e){} }, 400); }
+async function ntLoad(){
+  try{ const r = await api().notices(); if(r.ok) NT.list = NT.list.concat((r.items||[]).map(x=>({...x, id:++NT.id, key:''}))).slice(0, NT.MAX); NT.loaded = !!r.ok; }catch(e){}
+  ntPaint(); if(NT.list.some(x=>x.html)) ntSave();
+}
+function ntSeen(){ let c = false; NT.list.forEach(x=>{ if(!x.seen){ x.seen = c = true; } }); if(c){ ntCount(); ntSave(); } }
+function noticesView(){
+  return `<div class="rules"><h2 style="margin-top:0">Notificaciones</h2>
+    <p class="hint" style="margin-top:-6px">Los avisos que salen en la esquina quedan aquí completos, del más nuevo al más viejo (los últimos ${NT.MAX}). Cerrar un aviso no lo borra de esta lista.</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input class="search" id="ntQ" style="flex:1;min-width:200px;margin:0" placeholder="Buscar en los avisos…" value="${esc(NT.q)}" oninput="NT.q=this.value;ntList()">
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${NT.only?'checked':''} onchange="NT.only=this.checked;ntList()"> Solo errores</label>
+      <button class="ghost" onclick="ntClearAsk()">Borrar todo</button></div><div id="ntL"></div></div>`;
+}
+function ntList(){
+  const box = $('ntL'); if(!box) return;
+  const q = fold(NT.q), L = NT.list.filter(x=>(!NT.only||x.err) && (!q||fold(x.text).includes(q)));
+  box.innerHTML = L.length ? L.map(x=>`<div class="nt${x.err?' err':''}${x.fresh?' new':''}" data-id="${x.id}"><div class="nh"><span>${ntWhen(x.t)}</span>${x.err?'<span style="color:var(--miss)">Error</span>':''}${x.n>1?`<span>${x.n} veces</span>`:''}<span style="flex:1"></span>
+      <button class="ghost nc" style="padding:2px 8px;font-size:12px" onclick="ntCopy(${x.id})">Copiar</button><button class="ghost ib sq" onclick="ntDel(${x.id})" title="Borrar de la lista">${IC.x}</button></div><div class="nb">${x.html ? x.html : esc(x.text).replace(/\n/g,'<br>')}</div></div>`).join('')
+    : `<div class="hint">${NT.list.length?'Ningún aviso coincide.':'Todavía no hay avisos.'}</div>`;
+}
+function ntDel(id){ NT.list = NT.list.filter(x=>x.id!==id); NT.open = NT.open.filter(i=>i!==id); ntPaint(); ntSave(); }
+function ntClearAsk(){ if(!NT.list.length) return; modal(`<h3>¿Borrar todas las notificaciones?</h3><p>Se vacía esta lista. Tu música y tu Historial no cambian.</p><div class="actions"><button onclick="closeModal()">Cancelar</button><button class="warn" onclick="closeModal();NT.list=[];NT.open=[];ntPaint();ntSave()">Borrar todo</button></div>`); }
+function modal(html){ if(ntDropTmp()) ntPaint(); $('modal').innerHTML = html; $('mbg').classList.add('show'); }
 function closeModal(){ $('mbg').classList.remove('show'); }
 
 // ---------- datos derivados ----------
@@ -2145,6 +2226,7 @@ function renderMainCore(){
   if(S.view==='unify'){ m.innerHTML = unifyView(); return; }
   if(S.view==='dupclean'){ m.innerHTML = dcView(); return; }
   if(S.view==='gather'){ m.innerHTML = gatherView(); return; }
+  if(S.view==='notices'){ m.innerHTML = noticesView(); ntList(); return; }
   if(S.view==='rules'){ m.innerHTML = rulesView(); return; }
   if(S.view==='conn'){ m.innerHTML = connView(); return; }
   if(S.view==='hist'){ m.innerHTML = histView(); return; }
@@ -2573,12 +2655,10 @@ async function checkUpdates(){
   try{
     const r = await api().check_updates();
     if(r && r.status==='ready' && r.new){
-      const t=$('toast');
-      t.innerHTML = `<b>BrainOrder ${esc(r.new.version)} está lista.</b><br>${esc(r.new.notes||'')}<br>
+      toast(`<b>BrainOrder ${esc(r.new.version)} está lista.</b><br>${esc(r.new.notes||'')}<br>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-        <button onclick="$('toast').className='toast'">Después</button>
-        <button class="primary" onclick="restartApp()">Reiniciar ahora</button></div>`;
-      t.className='toast show'; clearTimeout(t._t);
+        <button onclick="ntCloseKey('update')">Después</button>
+        <button class="primary" onclick="restartApp()">Reiniciar ahora</button></div>`, false, 'update');
     }
   }catch(e){}
 }
@@ -2786,7 +2866,7 @@ async function colReset(ev, c){ ev.preventDefault(); ev.stopPropagation(); const
   await savePref('col_w', w); renderTable(); }
 async function tcSave(){ const v = [...document.querySelectorAll('.tcx')].filter(c=>c.checked).map(c=>c.value); closeModal(); await savePref('track_cols', v); renderTable(); }
 function sortBy(c){ if(SO.col===c) SO.dir=-SO.dir; else { SO.col=c; SO.dir=1; } renderTable(); }
-function show(v){ if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
+function show(v){ if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
 
 // ---------- juntar toda tu música en tu carpeta de playlists (2.50.0) ----------
 let GA = {data:null, sel:new Set(), loading:false};
@@ -4759,6 +4839,7 @@ window.addEventListener('pywebviewready', async () => {
   S.connected = st.connected; S.settings = st.settings; S.analysis = st.analysis; S.rev = st.rev; S.foreign = st.foreign || {}; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
   S.home = st.home || ''; S.win = !!st.win; S.inboxCount = st.inbox_count || 0; S.pinned = new Set(st.pinned || []); S.version = st.version || {};
   PREF = {...PREF, ...(st.ui||{})}; S.statsHidden = st.stats_hidden || []; S.plGroups = st.pl_groups || {}; S.groupsFolders = st.groups_folders; S.groupsDefault = st.groups_default || ''; S.spPause = st.spotify_paused || null; S.spQueue = st.spotify_queue || 0; S.rbMik = st.rb_mik || {}; S.rules = st.rules || {}; S.formats = st.formats || []; S.sources = st.sources || {}; S.dests = st.destinations || {};
+  ntLoad();
   setTimeout(checkUpdates, 1500);
   loadHist(); setTimeout(rbLoad, 2500); setTimeout(fdLoad, 3000); setTimeout(scLoad, 3500);
   setTimeout(async () => { try{ const ri = await api().root_info(); if(ri.renamed) onRootRenamed(ri.renamed); }catch(e){} }, 1200);
