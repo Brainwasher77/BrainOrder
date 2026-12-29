@@ -1,5 +1,5 @@
 {
-  "version": "2.62.0",
-  "build": 151,
-  "notes": "Los avisos de la esquina ya no se van solos: se cierran con la ×, con un clic se leen completos, y todos quedan guardados en la sección nueva «Notificaciones»."
+  "version": "2.63.0",
+  "build": 152,
+  "notes": "Nueva sección «USB para tocar»: pasa tus playlists de Rekordbox a una memoria con sus carpetas, su orden, grillas y cues, sin repetir canciones, y la mantiene al día. En prueba: revísala en tu equipo antes de tocar con ella."
 }

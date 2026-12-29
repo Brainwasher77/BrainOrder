@@ -329,6 +329,7 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:12px}
         <a data-v="gather" onclick="show('gather')"><div class="row"><span class="name">Juntar toda tu música</span><span class="cnt mono" id="nGather">–</span></div></a>
         <a data-v="unify" onclick="show('unify')"><div class="row"><span class="name">Unificar repetidos</span><span class="cnt mono" id="nUni">–</span></div></a>
         <a data-v="dupclean" onclick="show('dupclean')"><div class="row"><span class="name">Vaciar _duplicados</span><span class="cnt mono" id="nDupC">–</span></div></a>
+        <a data-v="usb" onclick="show('usb')"><div class="row"><span class="name">💾 USB para tocar</span><span class="cnt mono" id="nUsb">–</span></div></a>
         <a data-v="conn" onclick="show('conn')"><div class="row"><span class="name">Conexiones</span><span class="cnt mono" id="nConn">–</span></div></a>
         <a data-v="rbchg" onclick="show('rbchg')"><div class="row"><span class="name">Cambios en Rekordbox</span><span class="cnt mono" id="nRb">–</span></div></a>
         <a data-v="rblost" onclick="show('rblost')"><div class="row"><span class="name">Perdidas en Rekordbox</span><span class="cnt mono" id="nLost">–</span></div></a>
@@ -2229,6 +2230,7 @@ function renderMainCore(){
   if(S.view==='notices'){ m.innerHTML = noticesView(); ntList(); return; }
   if(S.view==='rules'){ m.innerHTML = rulesView(); return; }
   if(S.view==='conn'){ m.innerHTML = connView(); return; }
+  if(S.view==='usb'){ m.innerHTML = usbView(); return; }
   if(S.view==='hist'){ m.innerHTML = histView(); return; }
   if(S.view==='plgroups'){ m.innerHTML = plGroupsView(); pgPaint(); return; }
   if(S.view==='dups'){ m.innerHTML = dupsView(); dupSum(); return; }
@@ -2866,7 +2868,7 @@ async function colReset(ev, c){ ev.preventDefault(); ev.stopPropagation(); const
   await savePref('col_w', w); renderTable(); }
 async function tcSave(){ const v = [...document.querySelectorAll('.tcx')].filter(c=>c.checked).map(c=>c.value); closeModal(); await savePref('track_cols', v); renderTable(); }
 function sortBy(c){ if(SO.col===c) SO.dir=-SO.dir; else { SO.col=c; SO.dir=1; } renderTable(); }
-function show(v){ if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
+function show(v){ if(v==='usb' && S.view!=='usb') usbInit(); if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
 
 // ---------- juntar toda tu música en tu carpeta de playlists (2.50.0) ----------
 let GA = {data:null, sel:new Set(), loading:false};
@@ -3426,6 +3428,107 @@ const GRID_C = {nogrid:['Sin grilla','var(--miss)','Rekordbox no la ha analizado
   dec:['BPM con decimales','var(--mute)','En estilos hechos en computador el BPM casi siempre es redondo.']};
 const GRID_AUDIO = {ok:['🎧 bien','var(--ok)','Medí el audio: el kick cae sobre la grilla.'], unclear:['🎧 sin kick claro','var(--mute)','No hay un kick claro para medir (o el bajo pesa igual que el kick): no se juzga.'],
   err:['🎧 no se pudo leer','var(--mute)','No pude decodificar el audio.'], issue:['🎧 medida','var(--org)','Medí el audio.']};
+// ---------- USB para tocar ----------
+const UB = {vols:null, root:null, nodes:null, err:null, plan:null, perr:null, sel:null, closed:null, told:{}, t:0, seq:0, res:null};
+const usbVol = () => (UB.vols||[]).find(v => v.root===UB.root);
+const usbPaint = () => { if(S.view==='usb'){ const b=$('usbTree'), y=b?b.scrollTop:0; renderMain(); if($('usbTree')) $('usbTree').scrollTop=y; } if($('nUsb')) $('nUsb').innerHTML = !UB.vols||!UB.vols.length ? '–' : (UB.plan&&UB.plan.known&&UB.plan.changes ? '<span style="color:var(--org)">●</span>' : UB.vols.length); };
+async function usbInit(){ UB.err=null; await usbVols(true); if(!UB.nodes) await usbTree(); usbPlan(); }
+async function usbVols(quiet){
+  const r = await api().usb_list(); if(!r.ok){ UB.err = r.error; usbPaint(); return; }
+  const before = (UB.vols||[]).map(v=>v.root).join('|'); UB.vols = r.vols;
+  if(!usbVol()){ const v = r.vols.find(v=>v.id&&v.ok) || r.vols.find(v=>v.ok) || r.vols[0]; UB.root = v?v.root:null; UB.sel = v&&v.sel?new Set(v.sel):null; UB.plan=null; UB.res=null; UB.perr=null; }
+  if(before !== r.vols.map(v=>v.root).join('|')){ usbPaint(); if(!quiet && S.view==='usb'){ if(!UB.nodes) await usbTree(); usbPlan(); } }
+}
+async function usbTree(){ const r = await api().usb_tree(); if(r.ok) UB.nodes = r.nodes; else if(!r.dup) UB.err = r.error; if(!UB.closed && r.ok) UB.closed = new Set(r.nodes.filter(n=>n.folder&&n.depth>0).map(n=>n.id)); usbPaint(); }
+const usbSel = () => UB.sel ? [...UB.sel] : null;
+async function usbPlan(){
+  const v = usbVol(); if(!v || !v.ok || !UB.nodes || running('usb_sync')) { usbPaint(); return; }
+  const me = ++UB.seq; UB.plan = null; UB.perr = null;
+  if(UB.sel && !UB.sel.size){ usbPaint(); return; }
+  usbPaint(); let r = await api().usb_plan(v.root, usbSel());
+  while(r.dup && me===UB.seq){ await new Promise(k=>setTimeout(k,600)); r = await api().usb_plan(v.root, usbSel()); }
+  if(me!==UB.seq) return; if(r.ok) UB.plan = r.plan; else UB.perr = r.error; usbPaint();
+}
+function usbPick(root){ UB.root = root; const v = usbVol(); UB.sel = v&&v.sel?new Set(v.sel):null; UB.res = null; usbPlan(); }
+const usbUp = n => { const by = UB.by || (UB.by = {}); if(UB.byN!==UB.nodes){ UB.byN = UB.nodes; UB.by = Object.fromEntries(UB.nodes.map(x=>[x.id,x])); } const o=[]; let p = UB.by[n.parent]; while(p){ o.push(p.id); p = UB.by[p.parent]; } return o; };
+const usbKids = id => UB.nodes.filter(n => n.parent===id);
+const usbOn = n => !UB.sel || UB.sel.has(n.id) || usbUp(n).some(i=>UB.sel.has(i));
+const usbSome = n => n.folder && usbKids(n.id).some(k => usbOn(k) || usbSome(k));
+function usbTick(id, on){
+  usbUp({parent:id}); const n = UB.by[id]; UB.res = null;
+  if(!UB.sel) UB.sel = new Set(usbKids('').map(k=>k.id));
+  const inside = i => usbKids(i).forEach(k => { UB.sel.delete(k.id); inside(k.id); });
+  if(on){ inside(id); UB.sel.add(id); }
+  else {  // si venía marcada por su carpeta, se abren las hermanas para quitar solo esta
+    const top = usbUp(n).filter(i=>UB.sel.has(i)).pop();
+    if(top!==undefined){ const line = new Set([id, ...usbUp(n)]); const open = i => { UB.sel.delete(i); usbKids(i).forEach(k => { if(k.id===id) return; line.has(k.id) ? open(k.id) : UB.sel.add(k.id); }); }; open(top); }
+    UB.sel.delete(id); inside(id);
+  }
+  UB.plan = null; UB.seq++; usbPaint(); clearTimeout(UB.t); UB.t = setTimeout(usbPlan, 700);
+}
+function usbAll(on){ UB.sel = on ? null : new Set(); UB.res = null; usbPlan(); }
+function usbFold(id){ UB.closed.has(id)?UB.closed.delete(id):UB.closed.add(id); usbPaint(); }
+function usbView(){
+  const busy = running('usb_sync'), v = usbVol(), p = UB.plan;
+  const head = `<div class="vhead"><h2>💾 USB para tocar</h2><span class="sub">Lleva tus playlists de Rekordbox a una memoria, con sus carpetas, su orden, grillas y cues. Una sola copia de cada canción. <b style="color:var(--org)">En prueba:</b> revísala en tu equipo antes de tocar con ella.</span>
+    <div class="sp"><button onclick="usbVols().then(usbPlan)" ${busy?'disabled':''}>⟳ Revisar</button></div></div>`;
+  const how = `<div class="box"><b>Cómo prepararla (una sola vez, borra lo que tenga)</b><br>Mac: Utilidad de Discos → Visualización → Mostrar todos los dispositivos → elige la memoria → Borrar → Formato <b>MS-DOS (FAT)</b>, Esquema <b>Registro de arranque principal (MBR)</b>.<br>Windows: clic derecho en la memoria → Formatear → <b>FAT32</b>.</div>`;
+  if(UB.err) return head + `<div class="empty"><p>${esc(UB.err)}</p></div>`;
+  if(!UB.vols) return head + '<div class="empty"><p>Buscando memorias…</p></div>';
+  if(!UB.vols.length) return head + '<div class="empty"><p>Conecta una USB y aparece aquí sola.</p></div>' + how;
+  const pick = UB.vols.length>1 ? `<select onchange="usbPick(this.value)" ${busy?'disabled':''}>${UB.vols.map(x=>`<option value="${esc(x.root)}" ${x.root===UB.root?'selected':''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(v.name)}</b>`;
+  let h = head + `<div class="box ${v.ok?'':'warn'}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${pick}<span>${gb(v.free)} libres de ${gb(v.total)}</span><span class="art">${v.when?`Última vez: ${esc(v.when)}`:'Nueva para BrainOrder'}</span>
+    <button class="ghost" style="margin-left:auto" onclick="usbEject()" ${busy?'disabled':''}>⏏ Expulsar</button>${v.warn?`<div style="flex-basis:100%;color:var(--org)">${esc(v.warn)}</div>`:''}</div>`;
+  if(!v.ok) return h + how;
+  const none = UB.sel && !UB.sel.size; let st;
+  if(busy) st = 'Pasando música… No saques la USB. <button class="warn" style="margin-left:8px" onclick="api().usb_stop();this.disabled=true;this.textContent=\'Parando…\'">Parar</button>';
+  else if(none) st = 'Marca al menos una carpeta o playlist.';
+  else if(UB.perr) st = `<span style="color:var(--org)">${esc(UB.perr)}</span>`;
+  else if(!p) st = 'Comparando con la USB…';
+  else {
+    const L = [];
+    if(p.copy) L.push(`<b>${p.copy}</b> canciones por copiar (${gb(p.add)})`);
+    if(p.move) L.push(`<b>${p.move}</b> cambian de carpeta`);
+    if(p.anlz && p.anlz>p.copy) L.push(`<b>${p.anlz-p.copy}</b> con grilla o cues actualizados`);
+    if(p.gone) L.push(`<b>${p.gone}</b> salen de la USB (en tu computador siguen)`);
+    st = `<div><b>${p.lists}</b> playlists · <b>${p.items}</b> canciones · ${gb(p.size)}</div><div style="margin-top:4px">${p.changes ? (L.join(' · ')||'Cambió el orden o los datos de las playlists') : '<span style="color:var(--ok)">✅ La USB está al día</span>'}</div>`;
+    if(!p.fits) st += `<div style="color:var(--miss)">No cabe: quedan ${gb(p.free)}. Quita algunas playlists.</div>`;
+    if(p.missing) st += `<div style="color:var(--org)" title="${esc(p.missing_names.join('\n'))}">${p.missing} canciones no van: su archivo no está en el computador</div>`;
+    if(p.plain) st += `<div class="art">${p.plain} sin analizar en Rekordbox: suenan, pero sin grilla ni onda</div>`;
+    if(p.only_usb) st += `<div class="art">${p.only_usb} canciones solo existen en la USB: no las borro</div>`;
+    if(p.big.length) st += `<div style="color:var(--miss)">Muy grandes para la USB (más de 4 GB): ${esc(p.big.join(', '))}</div>`;
+    if(p.changes) st += `<div style="margin-top:10px"><button class="primary" ${p.fits&&p.items&&!p.big.length?'':'disabled'} onclick="usbAsk()">Pasar a la USB</button></div>`;
+  }
+  h += `<div class="box">${st}</div>`;
+  if(UB.res) h += `<div class="box" style="border-color:var(--ok)">${UB.res}</div>`;
+  if(!UB.nodes) return h + '<div class="empty"><p>Leyendo tus playlists…</p></div>';
+  const rows = UB.nodes.filter(n => !usbUp(n).some(i=>UB.closed.has(i))).map(n => { const on = usbOn(n), so = !on && usbSome(n);
+    return `<div style="display:flex;align-items:center;gap:7px;padding:3px 0 3px ${n.depth*20}px"><input type="checkbox" aria-label="${esc(n.name)}" ${on?'checked':''} ${busy?'disabled':''} onchange="usbTick(${jsq(n.id)},this.checked)">${n.folder?`<a class="lnk" onclick="usbFold(${jsq(n.id)})">${UB.closed.has(n.id)?'▸':'▾'} 📁 ${esc(n.name)}</a>${so?'<span class="art">algunas</span>':''}`:`<span>${esc(n.name)}</span><span class="art">${n.n}</span>`}</div>`; }).join('');
+  return h + `<div style="display:flex;gap:8px;margin:14px 0 6px"><b style="flex:1">¿Qué va en la USB?</b><button class="ghost" ${busy?'disabled':''} onclick="usbAll(true)">Todo</button><button class="ghost" ${busy?'disabled':''} onclick="usbAll(false)">Nada</button></div><div class="box" id="usbTree" style="max-height:46vh;overflow:auto">${rows}</div>`;
+}
+function usbAsk(){
+  const p = UB.plan, v = usbVol(); if(!p) return; const al = p.alien || p.broken;
+  modal(`<h3>¿Pasar a «${esc(v.name)}»?</h3><p>${p.copy?`Se copian <b>${p.copy}</b> canciones (${gb(p.add)}). `:''}${p.gone?`Se borran <b>${p.gone}</b> de la USB; en tu computador siguen. `:''}Rekordbox tiene que estar cerrado.</p>
+    ${al?`<div class="box warn"><label><input type="checkbox" id="usbRep" onchange="$('usbGo').disabled=!this.checked"> ${p.broken?'La lista que trae la USB está dañada: hacer una nueva.':`Reemplazar ${p.alien} playlist(s) que no puso BrainOrder. Guardo respaldo de la lista; sus archivos de música no se borran, pero no saldrán en el equipo.`}</label>${p.alien?`<div class="art" style="margin-top:6px">${esc(p.alien_names.join(' · '))}</div>`:''}</div>`:''}
+    ${p.edited?`<div class="box warn"><label><input type="checkbox" id="usbRb"> En ${p.edited} canciones cambiaste cues o grilla en el equipo y también en Rekordbox. Marca para usar los de Rekordbox; si no, quedan los del equipo.</label></div>`:''}
+    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" id="usbGo" ${al?'disabled':''} onclick="usbGo()">Pasar</button></div>`);
+}
+async function usbGo(){
+  const v = usbVol(), rep = !!($('usbRep')&&$('usbRep').checked), rb = !!($('usbRb')&&$('usbRb').checked); closeModal(); UB.res = null;
+  const go = api().usb_sync(v.root, usbSel(), rep, rb); setTimeout(usbPaint, 200); const r = await go;
+  if(!r.ok) taskErr(r);
+  else { const x = r.result; UB.res = `✅ <b>Lista para tocar:</b> ${x.lists} playlists y ${x.tracks} canciones.${x.kept_cues?` Conservé los cues del equipo en ${x.kept_cues}.`:''}${x.history?' Guardé lo que tocaste en BrainOrder/Historial.':''}${x.bad.length?`<br><span style="color:var(--miss)">${x.bad.length} con problema: ${esc(x.bad.slice(0,8).join(', '))}. Dale otra vez.</span>`:' Expúlsala antes de sacarla.'}`; toast(UB.res); }
+  await usbVols(true); usbPlan();
+}
+async function usbEject(){ const v = usbVol(); if(!v) return; const r = await api().usb_eject(v.root); if(!r.ok){ taskErr(r); return; } toast(`⏏ Ya puedes sacar «${esc(v.name)}».`); UB.root = null; usbVols(); }
+// al conectar una USB que ya conoces, avisa solo si quedó desactualizada
+setInterval(async () => {
+  if(!window.pywebview || !window.pywebview.api || !window.pywebview.api.usb_list || running('usb_sync')) return;
+  try{
+    await usbVols(); const v = (UB.vols||[]).find(x=>x.id&&x.ok); (UB.vols||[]).length || (UB.told = {});
+    if(v && !UB.told[v.id] && S.view!=='usb'){ UB.told[v.id] = 1; const r = await api().usb_plan(v.root, v.sel||null); if(r.ok && r.plan.changes) toast(`💾 «${esc(v.name)}» está desactualizada. <a class="lnk" onclick="show('usb')">Actualizarla</a>`); }
+  }catch(e){}
+}, 15000);
 async function gridLoad(){
   if(GR.loading) return; GR.loading = true; GR.err = null; if(S.view==='rbgrid') renderMain();
   try{ const r = await api().grid_scan(); if(r.ok) gridSet(r); else GR.err = r.error; }

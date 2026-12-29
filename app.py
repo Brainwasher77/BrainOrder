@@ -7482,6 +7482,111 @@ class Api:
             return res
         return self._task(run, "rb_lost", "Revisar perdidas en Rekordbox")
 
+    # ---------- USB para tocar ----------
+    def _usb_vol(self, root):
+        """La memoria tiene que seguir conectada y ser una de las que se ofrecen (nunca otra carpeta del disco)."""
+        import usb
+        v = next((v for v in usb.volumes(self._usb_skip()) if v["root"] == root), None)
+        if v is None:
+            raise usb.UsbError("Esa USB ya no está conectada.")
+        if not v["ok"]:
+            raise usb.UsbError(v["warn"])
+        return v
+
+    def _usb_skip(self):
+        return [self._cfg.get("dest_root"), str(config.SUPPORT_DIR), str(rekordbox_sync.RB_DIR)]
+
+    def _usb_lib(self):
+        import usb
+        folder = self._cfg.get("rekordbox_folder") or "BrainOrder"
+        return self._rb_read(lambda con: usb.read_library(con, folder, skip=(self.GRID_NAME,)), tag="usb")
+
+    def _usb_plan(self, root, sel, lib=None):
+        import usb
+        return usb.plan(lib or self._usb_lib(), root, self._cfg.get("dest_root"), rekordbox_sync.RB_DIR / "share",
+                        sel, progress=self._progress)
+
+    @staticmethod
+    def _usb_view(pl, lib):
+        name = lambda c: " - ".join(x for x in (lib["tracks"][c]["artist"], lib["tracks"][c]["title"]) if x)  # noqa: E731
+        out = {k: len(pl[k]) for k in ("items", "copy", "move", "anlz", "edited", "gone", "only_usb", "missing", "alien")}
+        out.update({k: pl[k] for k in ("add", "free", "plain", "known", "when", "lists", "changes", "broken")})
+        out["fits"] = pl["add"] + 50 * 1024 * 1024 <= pl["free"]
+        out["size"] = sum(x["s"] for x in pl["items"].values())
+        out["alien_names"] = pl["alien"][:30]
+        out["missing_names"] = [name(c) for c in pl["missing"][:50]]
+        out["big"] = [name(c) for c in pl["big"][:20]]
+        return out
+
+    def usb_list(self):
+        """Memorias conectadas (solo mira) y lo que recuerda BrainOrder de cada una."""
+        import usb
+        try:
+            vols = usb.volumes(self._usb_skip())
+            for v in vols:
+                man = usb.load(v["root"]) if v["ok"] else None
+                v.update(id=(man or {}).get("id"), when=(man or {}).get("when"))
+                saved = (self._cfg.get("usb") or {}).get(v["id"] or "") or {}
+                v["sel"] = saved.get("sel")
+            return {"ok": True, "vols": vols}
+        except Exception as e:
+            config.log(f"usb_list: {e!r}")
+            return {"ok": False, "error": "No pude revisar las memorias conectadas."}
+
+    def usb_tree(self):
+        """Tus carpetas y playlists de Rekordbox, en su orden, para elegir qué va."""
+        def run():
+            lib = self._usb_lib()
+            return {"nodes": [{"id": n["id"], "parent": n["parent"], "name": n["name"], "folder": n["folder"],
+                               "depth": len(n["trail"]), "n": len(lib["entries"].get(n["id"], []))} for n in lib["nodes"]]}
+        return self._task(run, "usb_tree", "Leer playlists para la USB")
+
+    def usb_plan(self, root, sel=None):
+        """Qué cambiaría en la USB. No escribe nada."""
+        def run():
+            self._usb_vol(root)
+            lib = self._usb_lib()
+            return {"plan": self._usb_view(self._usb_plan(root, sel, lib), lib)}
+        return self._task(run, "usb_plan", "Revisar la USB")
+
+    def usb_sync(self, root, sel=None, replace=False, use_rb=False):
+        """Pasa a la USB lo elegido: música, playlists, grillas, cues y carátulas."""
+        import usb
+
+        def run():
+            v = self._usb_vol(root)
+            if rekordbox_sync.rekordbox_running():
+                raise usb.UsbError("Rekordbox está abierto. Ciérralo para que no escriba en la USB al mismo tiempo.")
+            self._usb_stop = False
+            lib = self._usb_lib()
+            pl = self._usb_plan(root, sel, lib)
+            res = usb.run(lib, pl, root, rekordbox_sync.RB_DIR / "share", self._cfg.get("rekordbox_folder") or "BrainOrder",
+                          v["name"], replace=bool(replace), use_rb=bool(use_rb), progress=self._progress,
+                          stop=lambda: self._usb_stop)
+            with config.CFG_LOCK:
+                mem = dict(self._cfg.get("usb") or {})
+                mem[res["id"]] = {"name": v["name"], "sel": sel}
+                self._cfg["usb"] = mem
+                config.save(self._cfg)
+            return {"result": res}
+        return self._task(run, "usb_sync", "Pasar música a la USB", files=True)
+
+    def usb_stop(self):
+        self._usb_stop = True
+        return {"ok": True}
+
+    def usb_eject(self, root):
+        import usb
+
+        def run():
+            with self._reg:
+                if "usb_sync" in self._running:
+                    raise usb.UsbError("Todavía estoy pasando música. Espera a que termine o dale Parar.")
+            self._usb_vol(root)
+            usb.eject(root)
+            return {}
+        return self._task(run, "usb_eject", "Expulsar la USB")
+
     # ---------- grillas dudosas en Rekordbox ----------
     _GRID_FILE = config.SUPPORT_DIR / "grillas.json"  # mediciones del audio: {id: {"sig", "m"}}
     GRID_NAME = "BrainOrder · Grillas por revisar"
