@@ -225,6 +225,23 @@ assert pl["alien"] == ["Del otro DJ"] and (stick / "Contents/a.mp3").exists()
 bk = next((stick / "BrainOrder/respaldos").iterdir())
 assert (bk / "exportLibrary.db").exists() and not (stick / "PIONEER/rekordbox/exportLibrary.db").exists()
 
+# ajustes del equipo y tu imagen como carátula: cuentan como cambio, y repetir no cambia nada
+b = bytearray(b"\x60\0\0\0" + b"PIONEER".ljust(32, b"\0") + b"rekordbox".ljust(32, b"\0") + b"0.001".ljust(32, b"\0") +
+              (40).to_bytes(4, "little") + bytes(40))
+aj = {"files": {"MYSETTING.DAT": bytes(b) + usb.AJ.crc(b[104:]).to_bytes(2, "little") + b"\0\0"}, "bad": [],
+      "image": b"\xff\xd8\xffx", "own": False}
+mine = usb.AJ.logo(aj, "todas", lambda a, b, px: b.write_bytes(b"L%d" % px))
+for logo in (None, mine):
+    ex = {"src": aj, "logo": "todas" + usb.AJ.logo_key(aj) if logo else ""}
+    lib = usb.read_library(db, "BRAIN")
+    pl = usb.plan(lib, str(stick), str(music), share, extra=ex)
+    assert pl["changes"] and not pl["copy"]
+    r = usb.run(lib, pl, str(stick), share, "BRAIN", settings=aj, logo=logo)
+    assert not r["bad"] and r["sets"] == (0 if logo else 1)
+    assert not usb.plan(lib, str(stick), str(music), share, extra=ex)["changes"]
+assert (stick / "PIONEER/MYSETTING.DAT").read_bytes() == aj["files"]["MYSETTING.DAT"]
+assert len({t["artwork"] for t in pdb()["tracks"].values()}) == 1 if "artwork" in next(iter(pdb()["tracks"].values())) else True
+
 # no cabe / registro tramposo
 lib = usb.read_library(db, "BRAIN")
 pl = usb.plan(lib, str(stick), str(music), share)

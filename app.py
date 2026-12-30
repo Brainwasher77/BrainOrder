@@ -7509,14 +7509,39 @@ class Api:
 
     def _usb_plan(self, root, sel, lib=None):
         import usb
+        import usb_ajustes as AJ
+        o, src = self._usb_opts(), AJ.source()
+        extra = {"src": src if o["settings"] else None,
+                 "logo": o["logo"] + AJ.logo_key(src) if o["logo"] and src["image"] else ""}
         return usb.plan(lib or self._usb_lib(), root, self._cfg.get("dest_root"), rekordbox_sync.RB_DIR / "share",
-                        sel, progress=self._progress)
+                        sel, progress=self._progress, extra=extra)
+
+    def _usb_opts(self):
+        import usb_ajustes as AJ
+        o = self._cfg.get("usb_opts") or {}
+        return {"settings": bool(o.get("settings", True)), "logo": o.get("logo") if o.get("logo") in AJ.MODES else ""}
+
+    def usb_extras(self, opts=None):
+        """Ajustes del equipo y tu imagen, como los tienes en Rekordbox. opts: cambia lo que se pasa a la USB."""
+        import usb_ajustes as AJ
+        try:
+            if opts:
+                with config.CFG_LOCK:
+                    self._cfg["usb_opts"] = {**self._usb_opts(), **{k: opts[k] for k in ("settings", "logo") if k in opts}}
+                    self._cfg["usb_opts"] = self._usb_opts()
+                    config.save(self._cfg)
+            src = AJ.source()
+            return {"ok": True, "opts": self._usb_opts(), "found": bool(src["files"]), "table": AJ.table(src),
+                    "bad": src["bad"], "image": AJ.preview(src), "own": src["own"]}
+        except Exception as e:
+            config.log(f"usb_extras: {e!r}")
+            return {"ok": False, "error": "No pude leer los ajustes de Rekordbox."}
 
     @staticmethod
     def _usb_view(pl, lib):
         name = lambda c: " - ".join(x for x in (lib["tracks"][c]["artist"], lib["tracks"][c]["title"]) if x)  # noqa: E731
         out = {k: len(pl[k]) for k in ("items", "copy", "move", "anlz", "edited", "gone", "only_usb", "missing", "alien")}
-        out.update({k: pl[k] for k in ("add", "free", "plain", "known", "when", "lists", "changes", "broken")})
+        out.update({k: pl[k] for k in ("add", "free", "plain", "known", "when", "lists", "changes", "broken", "sets")})
         out["fits"] = pl["add"] + 50 * 1024 * 1024 <= pl["free"]
         out["size"] = sum(x["s"] for x in pl["items"].values())
         out["alien_names"] = pl["alien"][:30]
@@ -7555,9 +7580,10 @@ class Api:
             return {"plan": self._usb_view(self._usb_plan(root, sel, lib), lib)}
         return self._task(run, "usb_plan", "Revisar la USB")
 
-    def usb_sync(self, root, sel=None, replace=False, use_rb=False):
-        """Pasa a la USB lo elegido: música, playlists, grillas, cues y carátulas."""
+    def usb_sync(self, root, sel=None, replace=False, use_rb=False, use_set=False):
+        """Pasa a la USB lo elegido: música, playlists, grillas, cues, carátulas y ajustes del equipo."""
         import usb
+        import usb_ajustes as AJ
 
         def run():
             v = self._usb_vol(root)
@@ -7565,10 +7591,16 @@ class Api:
                 raise usb.UsbError("Rekordbox está abierto. Ciérralo para que no escriba en la USB al mismo tiempo.")
             self._usb_stop = False
             lib = self._usb_lib()
+            opts, src = self._usb_opts(), AJ.source()
+            mine = AJ.logo(src, opts["logo"])
+            if opts["logo"] and src["image"] and not mine:
+                raise usb.UsbError("No pude preparar tu imagen para las carátulas. Elige «No» en «Tu imagen como carátula» "
+                                   "y vuelve a intentar.")
             pl = self._usb_plan(root, sel, lib)
             res = usb.run(lib, pl, root, rekordbox_sync.RB_DIR / "share", self._cfg.get("rekordbox_folder") or "BrainOrder",
                           v["name"], replace=bool(replace), use_rb=bool(use_rb), progress=self._progress,
-                          stop=lambda: self._usb_stop)
+                          stop=lambda: self._usb_stop, settings=src if opts["settings"] else None, use_set=bool(use_set),
+                          logo=mine)
             with config.CFG_LOCK:
                 mem = dict(self._cfg.get("usb") or {})
                 mem[res["id"]] = {"name": v["name"], "sel": sel}

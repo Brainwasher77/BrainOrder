@@ -1,5 +1,5 @@
 {
-  "version": "2.63.2",
-  "build": 154,
-  "notes": "Rekordbox: una canción con «\\» en el nombre del archivo (como «Axwell /\\ Ingrosso») ya no impide guardar. Organizar le quita esa barra al nombre en tu música y en tus programas de DJ, y si alguna canción no se puede agregar, las demás sí quedan."
+  "version": "2.64.0",
+  "build": 155,
+  "notes": "USB para tocar: ahora también lleva tus ajustes del equipo de Rekordbox (reproductores CDJ/XDJ y mezcladoras DJM) y tu imagen para los platos. En el equipo: My Settings → LOAD. Si guardaste ajustes en la USB desde un equipo, se respetan. Puedes usar tu imagen como carátula en las canciones que no tienen."
 }

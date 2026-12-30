@@ -146,6 +146,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.64.0 (ajustes del equipo en la USB):** «USB para tocar» copia lo que elegiste en Rekordbox → Preferencias → DJ System: reproductores (`MYSETTING.DAT`, `MYSETTING2.DAT`), mezcladoras (`DJMMYSETTING.DAT`), la memoria (`DEVSETTING.DAT`), tu perfil y tu imagen para los platos (`rekordbox_customimage.jpeg`, en la raíz). El equipo no los aplica solo: hay que darle My Settings → LOAD, y cada modelo usa los que tiene. Los que guardó un equipo en la USB no se pisan sin preguntar. Tu imagen también puede ir como carátula (en las canciones sin carátula o en todas), solo en la USB. El mapeo MIDI y las preferencias de un controlador conectado al computador no van en una USB: viven en Rekordbox.
+
 **2.63.2:** una canción con «\\» en el nombre del archivo (como «Axwell /\\ Ingrosso») ya no hace fallar a Rekordbox. Organizar cambia esa barra por «_» en el archivo y corrige la ruta en tus programas de DJ (con Deshacer en el Historial). Si una canción no se puede agregar a Rekordbox, se avisa cuál es y las demás sí se guardan.
 
 **2.63.1:** en la USB, el análisis de cada canción va en la carpeta que el equipo calcula a partir de su ruta. En la 2.63.0 quedaba en otra y no salían onda, grilla ni cues. Las USB ya hechas se corrigen con «Pasar a la USB», sin volver a copiar la música.

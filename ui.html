@@ -3429,10 +3429,10 @@ const GRID_C = {nogrid:['Sin grilla','var(--miss)','Rekordbox no la ha analizado
 const GRID_AUDIO = {ok:['🎧 bien','var(--ok)','Medí el audio: el kick cae sobre la grilla.'], unclear:['🎧 sin kick claro','var(--mute)','No hay un kick claro para medir (o el bajo pesa igual que el kick): no se juzga.'],
   err:['🎧 no se pudo leer','var(--mute)','No pude decodificar el audio.'], issue:['🎧 medida','var(--org)','Medí el audio.']};
 // ---------- USB para tocar ----------
-const UB = {vols:null, root:null, nodes:null, err:null, plan:null, perr:null, sel:null, closed:null, told:{}, t:0, seq:0, res:null};
+const UB = {vols:null, root:null, nodes:null, err:null, plan:null, perr:null, sel:null, closed:null, told:{}, t:0, seq:0, res:null, ex:null};
 const usbVol = () => (UB.vols||[]).find(v => v.root===UB.root);
 const usbPaint = () => { if(S.view==='usb'){ const b=$('usbTree'), y=b?b.scrollTop:0; renderMain(); if($('usbTree')) $('usbTree').scrollTop=y; } if($('nUsb')) $('nUsb').innerHTML = !UB.vols||!UB.vols.length ? '–' : (UB.plan&&UB.plan.known&&UB.plan.changes ? '<span style="color:var(--org)">●</span>' : UB.vols.length); };
-async function usbInit(){ UB.err=null; await usbVols(true); if(!UB.nodes) await usbTree(); usbPlan(); }
+async function usbInit(){ UB.err=null; usbExtras(); await usbVols(true); if(!UB.nodes) await usbTree(); usbPlan(); }
 async function usbVols(quiet){
   const r = await api().usb_list(); if(!r.ok){ UB.err = r.error; usbPaint(); return; }
   const before = (UB.vols||[]).map(v=>v.root).join('|'); UB.vols = r.vols;
@@ -3490,6 +3490,7 @@ function usbView(){
     if(p.copy) L.push(`<b>${p.copy}</b> canciones por copiar (${gb(p.add)})`);
     if(p.move) L.push(`<b>${p.move}</b> cambian de carpeta`);
     if(p.anlz && p.anlz>p.copy) L.push(`<b>${p.anlz-p.copy}</b> con grilla o cues actualizados`);
+    if(p.sets && p.sets.write.length) L.push('Ajustes del equipo por pasar');
     if(p.gone) L.push(`<b>${p.gone}</b> salen de la USB (en tu computador siguen)`);
     st = `<div><b>${p.lists}</b> playlists · <b>${p.items}</b> canciones · ${gb(p.size)}</div><div style="margin-top:4px">${p.changes ? (L.join(' · ')||'Cambió el orden o los datos de las playlists') : '<span style="color:var(--ok)">✅ La USB está al día</span>'}</div>`;
     if(!p.fits) st += `<div style="color:var(--miss)">No cabe: quedan ${gb(p.free)}. Quita algunas playlists.</div>`;
@@ -3504,20 +3505,37 @@ function usbView(){
   if(!UB.nodes) return h + '<div class="empty"><p>Leyendo tus playlists…</p></div>';
   const rows = UB.nodes.filter(n => !usbUp(n).some(i=>UB.closed.has(i))).map(n => { const on = usbOn(n), so = !on && usbSome(n);
     return `<div style="display:flex;align-items:center;gap:7px;padding:3px 0 3px ${n.depth*20}px"><input type="checkbox" aria-label="${esc(n.name)}" ${on?'checked':''} ${busy?'disabled':''} onchange="usbTick(${jsq(n.id)},this.checked)">${n.folder?`<a class="lnk" onclick="usbFold(${jsq(n.id)})">${UB.closed.has(n.id)?'▸':'▾'} 📁 ${esc(n.name)}</a>${so?'<span class="art">algunas</span>':''}`:`<span>${esc(n.name)}</span><span class="art">${n.n}</span>`}</div>`; }).join('');
-  return h + `<div style="display:flex;gap:8px;margin:14px 0 6px"><b style="flex:1">¿Qué va en la USB?</b><button class="ghost" ${busy?'disabled':''} onclick="usbAll(true)">Todo</button><button class="ghost" ${busy?'disabled':''} onclick="usbAll(false)">Nada</button></div><div class="box" id="usbTree" style="max-height:46vh;overflow:auto">${rows}</div>`;
+  return h + usbExBox(busy) + `<div style="display:flex;gap:8px;margin:14px 0 6px"><b style="flex:1">¿Qué va en la USB?</b><button class="ghost" ${busy?'disabled':''} onclick="usbAll(true)">Todo</button><button class="ghost" ${busy?'disabled':''} onclick="usbAll(false)">Nada</button></div><div class="box" id="usbTree" style="max-height:46vh;overflow:auto">${rows}</div>`;
+}
+// ajustes del equipo (My Settings) y tu imagen para los platos
+async function usbExtras(o){ const r = await api().usb_extras(o||null); if(r.ok) UB.ex = r; else toast(esc(r.error), true); if(o){ UB.res = null; usbPlan(); } else usbPaint(); }
+function usbExBox(busy){
+  const x = UB.ex; if(!x) return ''; const dis = busy?'disabled':'';
+  if(!x.found && !x.image) return `<div class="box"><b>🎛️ Ajustes del equipo</b><div class="art">No encontré ajustes en Rekordbox. Ábrelo → Preferencias → DJ System → My Settings, elige los tuyos y ciérralo.</div></div>`;
+  const k = (UB.plan&&UB.plan.sets||{}).kept||[];
+  return `<div class="box"><div style="display:flex;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><label><input type="checkbox" ${x.opts.settings?'checked':''} ${dis} onchange="usbExtras({settings:this.checked})"> <b>🎛️ Llevar mis ajustes del equipo</b></label>
+    <div class="art" style="margin:4px 0">Son los de Rekordbox (Preferencias → DJ System). En el equipo: menú → My Settings → <b>LOAD</b>. Cada modelo usa los que tiene.</div>
+    ${x.table.length?`<details><summary>Ver mis ajustes</summary>${x.table.map(g=>`<div style="margin-top:8px"><b>${esc(g.group)}</b><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px">${g.items.map(([a,b])=>`<div style="display:flex;justify-content:space-between;gap:8px"><span class="art">${esc(a)}</span><span>${esc(b)}</span></div>`).join('')}</div></div>`).join('')}</details>`:''}
+    ${x.bad.length?`<div style="color:var(--org)">Dañados en Rekordbox, no se llevan: ${esc(x.bad.join(', '))}</div>`:''}
+    ${k.length?`<div class="art" style="margin-top:4px">La USB trae ajustes guardados en un ${esc([...new Set(k.map(i=>i.model))].join(', '))}: se respetan.</div>`:''}</div>
+    ${x.image?`<div style="flex:1;min-width:320px;display:flex;gap:12px;align-items:center"><img src="${x.image}" alt="Tu imagen para los platos" style="width:92px;height:92px;border-radius:50%;object-fit:cover"><div><b>Tu imagen para los platos</b>
+      <div class="art">${x.own?'Va en la USB para los equipos que la muestran (como el CDJ-3000X).':'En Rekordbox elegiste mostrar la carátula, no tu imagen.'}</div>
+      <label style="display:block;margin-top:6px">Usarla como carátula: <select ${dis} onchange="usbExtras({logo:this.value})">${[['','No'],['vacias','Canciones sin carátula'],['todas','Todas las canciones']].map(([a,b])=>`<option value="${a}" ${x.opts.logo===a?'selected':''}>${b}</option>`).join('')}</select></label>
+      <div class="art">Así sale en los demás equipos. Solo cambia la USB.</div></div></div>`:''}</div></div>`;
 }
 function usbAsk(){
   const p = UB.plan, v = usbVol(); if(!p) return; const al = p.alien || p.broken;
   modal(`<h3>¿Pasar a «${esc(v.name)}»?</h3><p>${p.copy?`Se copian <b>${p.copy}</b> canciones (${gb(p.add)}). `:''}${p.gone?`Se borran <b>${p.gone}</b> de la USB; en tu computador siguen. `:''}Rekordbox tiene que estar cerrado.</p>
     ${al?`<div class="box warn"><label><input type="checkbox" id="usbRep" onchange="$('usbGo').disabled=!this.checked"> ${p.broken?'La lista que trae la USB está dañada: hacer una nueva.':`Reemplazar ${p.alien} playlist(s) que no puso BrainOrder. Guardo respaldo de la lista; sus archivos de música no se borran, pero no saldrán en el equipo.`}</label>${p.alien?`<div class="art" style="margin-top:6px">${esc(p.alien_names.join(' · '))}</div>`:''}</div>`:''}
     ${p.edited?`<div class="box warn"><label><input type="checkbox" id="usbRb"> En ${p.edited} canciones cambiaste cues o grilla en el equipo y también en Rekordbox. Marca para usar los de Rekordbox; si no, quedan los del equipo.</label></div>`:''}
+    ${p.sets&&p.sets.kept.length?`<div class="box"><label><input type="checkbox" id="usbSet"> La USB trae ajustes guardados en un ${esc([...new Set(p.sets.kept.map(i=>i.model))].join(', '))}. Marca para cambiarlos por los de Rekordbox; si no, quedan esos.</label></div>`:''}
     <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" id="usbGo" ${al?'disabled':''} onclick="usbGo()">Pasar</button></div>`);
 }
 async function usbGo(){
-  const v = usbVol(), rep = !!($('usbRep')&&$('usbRep').checked), rb = !!($('usbRb')&&$('usbRb').checked); closeModal(); UB.res = null;
-  const go = api().usb_sync(v.root, usbSel(), rep, rb); setTimeout(usbPaint, 200); const r = await go;
+  const v = usbVol(), rep = !!($('usbRep')&&$('usbRep').checked), rb = !!($('usbRb')&&$('usbRb').checked), st = !!($('usbSet')&&$('usbSet').checked); closeModal(); UB.res = null;
+  const go = api().usb_sync(v.root, usbSel(), rep, rb, st); setTimeout(usbPaint, 200); const r = await go;
   if(!r.ok) taskErr(r);
-  else { const x = r.result; UB.res = `✅ <b>Lista para tocar:</b> ${x.lists} playlists y ${x.tracks} canciones.${x.kept_cues?` Conservé los cues del equipo en ${x.kept_cues}.`:''}${x.history?' Guardé lo que tocaste en BrainOrder/Historial.':''}${x.bad.length?`<br><span style="color:var(--miss)">${x.bad.length} con problema: ${esc(x.bad.slice(0,8).join(', '))}. Dale otra vez.</span>`:' Expúlsala antes de sacarla.'}`; toast(UB.res); }
+  else { const x = r.result; UB.res = `✅ <b>Lista para tocar:</b> ${x.lists} playlists y ${x.tracks} canciones.${x.kept_cues?` Conservé los cues del equipo en ${x.kept_cues}.`:''}${x.sets?' Tus ajustes van en la USB: cárgalos en el equipo con My Settings → LOAD.':''}${x.history?' Guardé lo que tocaste en BrainOrder/Historial.':''}${x.bad.length?`<br><span style="color:var(--miss)">${x.bad.length} con problema: ${esc(x.bad.slice(0,8).join(', '))}. Dale otra vez.</span>`:' Expúlsala antes de sacarla.'}`; toast(UB.res); }
   await usbVols(true); usbPlan();
 }
 async function usbEject(){ const v = usbVol(); if(!v) return; const r = await api().usb_eject(v.root); if(!r.ok){ taskErr(r); return; } toast(`⏏ Ya puedes sacar «${esc(v.name)}».`); UB.root = null; usbVols(); }

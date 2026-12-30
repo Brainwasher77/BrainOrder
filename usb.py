@@ -5,6 +5,7 @@ En la USB queda:
   PIONEER/                              lo que leen los CDJ / XDJ (playlists, grillas, ondas, cues, carátulas)
   _Serato_/Subcrates                    crates de Serato
   Listas/<grupo>/<playlist>.m3u8        listas con rutas relativas (Traktor, VirtualDJ, VLC…)
+  PIONEER/*SETTING.DAT y tu imagen      ajustes de reproductores y mezcladoras (usb_ajustes)
   BrainOrder/                           registro, respaldos y lo que tocaste en el equipo
 
 Reglas:
@@ -28,6 +29,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
+import usb_ajustes as AJ
 import usb_pioneer as P
 from config import CREDIT, log
 from plataforma import native, path_key
@@ -344,8 +346,9 @@ def _own_cues(root, stem, path):
     return P.has_cues(raw) and dict(P.tags(raw)).get(b"PPTH") == P._ppth(path)
 
 
-def plan(lib, root, music_root, share, sel=None, progress=None):
-    """Compara lo elegido con lo que hay en la USB. No escribe nada."""
+def plan(lib, root, music_root, share, sel=None, progress=None, extra=None):
+    """Compara lo elegido con lo que hay en la USB. No escribe nada.
+    extra: {"src": ajustes de Rekordbox o None, "logo": huella de tu imagen como carátula o ""}"""
     man = load(root)
     old = (man or {}).get("files", {})
     nodes = _chosen(lib, None if sel is None else set(sel))
@@ -409,14 +412,18 @@ def plan(lib, root, music_root, share, sel=None, progress=None):
     ours = set((man or {}).get("lists", []))
     alien = [p for p in _paths(pdb["nodes"]) if p not in ours] if pdb else []
     shape = _shape(lib, nodes, items)
+    extra = extra or {}
+    if extra.get("logo"):
+        shape = hashlib.md5((shape + extra["logo"]).encode()).hexdigest()
+    sets = AJ.plan(root, extra["src"]) if extra.get("src") else {"write": [], "kept": []}
     free = shutil.disk_usage(root).free
     big = [c for c in items if items[c]["do"] == "copy" and items[c]["s"] >= 4 * 2 ** 30]
     out = {"items": items, "nodes": nodes, "missing": missing, "anlz": anlz, "edited": edited, "gone": sorted(sure),
            "only_usb": [c for c in gone if c not in sure], "alien": alien, "broken": broken, "add": add, "free": free,
            "copy": [c for c in items if items[c]["do"] == "copy"], "move": [c for c in items if items[c]["do"] == "move"],
            "plain": plain, "big": big, "shape": shape, "known": bool(man), "when": (man or {}).get("when"),
-           "lists": sum(not n["folder"] for n in nodes)}
-    out["changes"] = bool(out["copy"] or out["move"] or anlz or out["gone"] or pdb is None or
+           "lists": sum(not n["folder"] for n in nodes), "sets": sets}
+    out["changes"] = bool(sets["write"] or out["copy"] or out["move"] or anlz or out["gone"] or pdb is None or
                           (man or {}).get("shape") != shape)
     return out
 
@@ -559,13 +566,23 @@ def _art(i):
     return f"PIONEER/Artwork/{(i - 1) // 200 + 1:05d}/a{i}"
 
 
-def _artwork(root, share, lib, items, man):
-    """Carátulas de Rekordbox (80 y 240 px). -> {canción: número}"""
+def _artwork(root, share, lib, items, man, logo=None):
+    """Carátulas de Rekordbox (80 y 240 px). -> {canción: número}
+    logo: tu imagen, para las canciones sin carátula o para todas (solo en la USB)."""
     ids, out = man.setdefault("arts", {}), {}
     nxt = max(ids.values(), default=0) + 1
+    mine = 0
+    if logo:
+        mine = ids.get(logo["key"]) or nxt
+        nxt = max(nxt, mine + 1)
+        ids[logo["key"]] = mine
+        _write(_j(root, _art(mine) + "_m.jpg"), logo["mid"])
+        _write(_j(root, _art(mine) + ".jpg"), logo["small"])
     for c in items:
         img = lib["tracks"][c]["image"]
-        if not img:
+        if mine:
+            out[c] = mine
+        if not img or (logo and logo["mode"] == "todas"):
             continue
         stem = os.path.splitext(os.path.join(str(share), *img.replace("\\", "/").strip("/").split("/")))[0]
         i = ids.get(img)
@@ -617,8 +634,10 @@ def _lists(root, lib, pl, man, parent):
     man["made"] = sorted(made)
 
 
-def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, progress=None, stop=lambda: False):
-    """Aplica el plan. replace: reemplazar playlists que no puso BrainOrder. use_rb: pisar cues hechos en el equipo."""
+def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, progress=None, stop=lambda: False,
+        settings=None, use_set=False, logo=None):
+    """Aplica el plan. replace: reemplazar playlists que no puso BrainOrder. use_rb: pisar cues hechos en el equipo.
+    settings: ajustes de Rekordbox (usb_ajustes.source); use_set: pisar los que guardó un equipo; logo: usb_ajustes.logo."""
     say = progress or (lambda *a: None)
     if (pl["alien"] or pl["broken"]) and not replace:
         raise UsbError("La USB tiene playlists que no puso BrainOrder. Confirma si las reemplazo.")
@@ -693,7 +712,7 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
             _write(_j(root, f"{new}.{e}"), data)
         files[c].update(a=new, sig=items[c]["sig"], mk=hashlib.md5(P.marks(out["DAT"]) + P.marks(out["EXT"])).hexdigest())
     say("Carátulas…", 0.93)
-    arts = _artwork(root, share, lib, items, man)
+    arts = _artwork(root, share, lib, items, man, logo)
     # 3) lo que cambió de carpeta y, enseguida, la lista del equipo
     say("Escribiendo las playlists…", 0.95)
     old, _ = _old_pdb(root)
@@ -714,6 +733,7 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
     man["lists"] = _paths(pl["nodes"])
     _save(root, man)
     _lists(root, lib, pl, man, parent)
+    sets = AJ.apply(root, settings, _write, force=use_set) if settings else 0
     # 4) lo que ya no va
     live = {f["p"].casefold() for c, f in files.items() if c not in pl["gone"]}
     for c in pl["gone"]:
@@ -737,7 +757,7 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
     _save(root, man)
     log(f"USB {name}: {len(items)} canciones, {len(pl['copy'])} copiadas, {len(pl['gone'])} quitadas, {len(bad)} con problema")
     return {"tracks": len(items), "lists": pl["lists"], "copied": len(pl["copy"]), "moved": len(pl["move"]),
-            "removed": len(pl["gone"]), "kept_cues": len(keep), "history": hist, "bad": bad[:50], "id": man["id"]}
+            "removed": len(pl["gone"]), "kept_cues": len(keep), "history": hist, "sets": sets, "bad": bad[:50], "id": man["id"]}
 
 
 def check(root):
