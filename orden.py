@@ -91,7 +91,7 @@ def m3u_text(pl, folder, order_label):
             rel = os.path.relpath(src, folder)
         except ValueError:  # otro disco en Windows
             rel = src
-        lines.append(rel.replace("\\", "/") if os.name != "nt" else rel)
+        lines.append(rel)
     return "\n".join(lines) + "\n"
 
 

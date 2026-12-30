@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from config import log
-from plataforma import is_dup_dir, safe_move, same_file, same_recording
+from plataforma import is_dup_dir, safe_file, safe_move, same_file, same_recording
 
 
 def _unique(dst: Path) -> Path:
@@ -48,6 +48,20 @@ def keepers(analysis):
     return out
 
 
+def rename_ops(analysis):
+    """Canciones que ya están en su carpeta con «\\» en el nombre: [(ruta, carpeta, nombre nuevo)] para relocate."""
+    ops = {}
+    for pl in analysis or []:
+        for r in pl.get("tracks") or []:
+            src = r.get("source")
+            if not src or src in ops or r.get("status") not in ("ok", "elsewhere"):
+                continue
+            p = Path(src)
+            if safe_file(p.name) != p.name and p.is_file():
+                ops[src] = (src, str(p.parent), safe_file(p.name))
+    return list(ops.values())
+
+
 def organize(analysis, cfg, progress=None):
     moves, dups = plan(analysis)
     inbox = Path(cfg["inbox"])
@@ -78,7 +92,7 @@ def organize(analysis, cfg, progress=None):
                 continue
             dd = Path(dest_dir)
             dd.mkdir(parents=True, exist_ok=True)
-            dst = dd / src_p.name
+            dst = dd / safe_file(src_p.name)
             if dst.exists() and same_file(src_p, dst):
                 continue  # es el mismo archivo (otro camino): ya está en su lugar
             if dst.exists() and same_recording(src_p, dst):
@@ -202,7 +216,7 @@ def move_unmatched(groups, files, cfg, progress=None):
             if not src.exists():
                 continue
             dest.mkdir(parents=True, exist_ok=True)
-            target = dest / src.name
+            target = dest / safe_file(src.name)
             if target.exists() and same_file(src, target):
                 continue  # es el mismo archivo (otro camino): ya está en su lugar
             if target.exists() and same_recording(src, target):

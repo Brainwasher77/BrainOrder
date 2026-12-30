@@ -385,8 +385,11 @@ def _content_for(db, r, artist_id, stats):
             content = db.add_content(r["source"], Title=r["name"],
                                      ArtistID=artist_id(r["artists"][0] if r["artists"] else ""))
             stats["tracks_added"] += 1
-        except ValueError as e:
+        except (ValueError, OSError) as e:
+            # una canción que no se puede agregar no frena a las demás (antes se cancelaba todo)
             log(f"Rekordbox no aceptó {r['source']}: {e}")
+            if r["source"] not in stats.setdefault("rejected", []):
+                stats["rejected"].append(r["source"])
             return None
     return content
 
@@ -532,6 +535,11 @@ def sync(analysis, cfg, progress=None):
         if left_dirs:
             stats["folders_removed"] = _drop_empty(db, root, left_dirs)
         db.commit()
+        # la que no entró no queda en la foto: si no, parecería que la quitaste tú en Rekordbox
+        bad = {_k(p) for p in stats.get("rejected") or []}
+        if bad:
+            for b in baseline.values():
+                b["paths"] = [p for p in b["paths"] if _k(p) not in bad]
         stats["baseline"] = baseline
     except RekordboxError:
         db.rollback()

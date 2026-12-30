@@ -203,9 +203,15 @@ _WIN_BAD = '<>:"/\\|?*'
 _WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 
 
+def safe_file(name: str) -> str:
+    """Nombre de archivo sin «\\» (en Mac es una letra más: «Axwell /\\ Ingrosso»). Rekordbox y pyrekordbox la toman
+    como separador de carpetas: buscaban «Axwell _/ Ingrosso…», que no existe. En Windows no puede aparecer."""
+    return name if IS_WIN else name.replace("\\", "_")
+
+
 def safe_name(name: str) -> str:
     """Nombre de playlist -> nombre de carpeta válido (más estricto en Windows)."""
-    name = (name or "").replace("/", "_").replace(":", "_")
+    name = (name or "").replace("/", "_").replace("\\", "_").replace(":", "_")
     if IS_WIN:
         name = "".join("_" if c in _WIN_BAD or ord(c) < 32 else c for c in name)
         name = name.rstrip(" .")

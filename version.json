@@ -1,5 +1,5 @@
 {
-  "version": "2.63.1",
-  "build": 153,
-  "notes": "USB para tocar: la onda, la grilla y los cues ahora salen en el equipo (se guardaban en una carpeta que los CDJ/XDJ no encuentran). Conecta la USB, dale «Pasar a la USB» y se acomoda sin volver a copiar la música."
+  "version": "2.63.2",
+  "build": 154,
+  "notes": "Rekordbox: una canción con «\\» en el nombre del archivo (como «Axwell /\\ Ingrosso») ya no impide guardar. Organizar le quita esa barra al nombre en tu música y en tus programas de DJ, y si alguna canción no se puede agregar, las demás sí quedan."
 }

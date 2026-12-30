@@ -4842,7 +4842,7 @@ function djChecks(st, plName){
 }
 function djSummary(dj){
   return Object.values(dj||{}).map(x => x.error ? `<br><span style="color:var(--org)">${esc(x.label)}: ${esc(x.error)}</span>`
-    : `<br>${esc(x.label)}: ${x.stats.playlists_updated} playlists actualizadas${x.stats.tracks_added?`, ${x.stats.tracks_added} pistas nuevas`:''}${x.stats.backup?` (respaldo ${esc(x.stats.backup)})`:''}.`).join('');
+    : `<br>${esc(x.label)}: ${x.stats.playlists_updated} playlists actualizadas${x.stats.tracks_added?`, ${x.stats.tracks_added} pistas nuevas`:''}${x.stats.backup?` (respaldo ${esc(x.stats.backup)})`:''}.` + ((x.stats.rejected||[]).length ? `<br><span style="color:var(--org)">${esc(x.label)} no aceptó ${x.stats.rejected.length} canción(es); las demás sí quedaron: ${x.stats.rejected.slice(0,3).map(p=>esc(p.split('/').pop())).join(', ')}${x.stats.rejected.length>3?'…':''}</span>` : '')).join('');
 }
 async function exportMissing(){
   const r = await api().export_excel();

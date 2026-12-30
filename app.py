@@ -1496,6 +1496,12 @@ class Api:
                 self._progress("Re-escaneando tu música…")
                 self._set_stage(50, 85)
                 analysis = self._build_analysis(light=True)
+                try:  # nombres con «\\» («Axwell /\\ Ingrosso»): Rekordbox no los encuentra
+                    ops = organizador.rename_ops([p for p in analysis if not pid or p["id"] == pid])
+                    if ops and self._relocate_ops(ops, f"Quitar «\\» del nombre de {len(ops)} archivo(s)").get("changes"):
+                        analysis = self._build_analysis(light=True)
+                except Exception as e:
+                    config.log(f"nombres con barra invertida: {e!r}")
             self._set_stage(85, 100)
             # programas de DJ: True = todos los activos; lista = los marcados en la ventana
             keys = destinos.enabled_keys(self._cfg) if targets is True else \
