@@ -60,16 +60,30 @@ Para publicar una versión nueva: cambia `version` y `build` en `version.json` �
 4. **Conectar Spotify** y autoriza en el navegador.
 
 ## Uso
+La barra de la izquierda tiene siete secciones; dentro de cada una, sus pantallas son pestañas:
+
+| Sección | Qué hay |
+|---|---|
+| **Inicio** | Cómo va tu música (una barra por playlist) y la lista de lo que sigue |
+| **Música nueva** | Por descargar · Por organizar · Playlists nuevas · Sin playlist · Sugerencias · De otros |
+| **Biblioteca** | Estadísticas · Datos incompletos · Sin Mixed In Key · Duplicados · Unificar repetidos · Juntar tu música · Vaciar _duplicados |
+| **Rekordbox** | Cambios · Perdidas · Grillas dudosas · BPM por corregir |
+| **USB para tocar** | Tus playlists en una memoria |
+| **Actividad** | Notificaciones · Historial |
+| **Configuración** | Conexiones · Reglas · Ajustes |
+
+Debajo están siempre tus playlists. Con **⌘K** (Ctrl K en Windows) vas a cualquier playlist, sección o acción escribiendo su nombre. En cada playlist, lo que se usa de vez en cuando está en **Más**.
+
 | Botón | Qué hace |
 |---|---|
 | **⟳ (Tus playlists)** | Trae solo la lista de tus playlists, sin canciones (rápido). Las que cambiaron en Spotify desde que las analizaste se marcan con ●. |
-| **🔄 Analizar** (en cada playlist) | Lee de Spotify solo esa playlist y la cruza con tus archivos. |
+| **Analizar** (en cada playlist) | Lee de Spotify solo esa playlist y la cruza con tus archivos. |
 | **Analizar todo** | Lee todas tus playlists de una vez. Verde = la tienes, naranja = está en descargas, rojo = falta. |
 | **Organizar** (general o en cada playlist) | Muestra cuántos archivos hay en descargas y se ilumina en cuanto llega uno. Lo que no coincide con ninguna playlist analizada lo puedes mover por subcarpeta (como carpeta de playlist) o a la carpeta que elijas. Mueve las descargas a su carpeta (una sola copia por canción), aparta las repetidas en `_duplicados` y actualiza Rekordbox. **Rekordbox debe estar cerrado.** |
-| **📂 Reorganizar** (en cada playlist) | Muestra las canciones que ya tienes en otras carpetas, agrupadas por carpeta, y eliges para cada una: dejarla donde está, moverla a su carpeta o a la de esta playlist. Te las propone siempre (recordar lo que dejas es opcional). Si el archivo está en Rekordbox, se corrige su ruta (con respaldo). |
-| **📋 Spotify / 📋 Deezer** | Copia al portapapeles los links de lo que falta (en cada playlist o en "Faltan por descargar"), uno por línea. |
-| **📊 Informe Excel** | Informe de una playlist: estado de cada canción, dónde está y links. |
-| **Exportar a Excel** | Todas las canciones que faltan, con links de Spotify y Deezer. |
+| **Más → Reorganizar** (en cada playlist) | Muestra las canciones que ya tienes en otras carpetas, agrupadas por carpeta, y eliges para cada una: dejarla donde está, moverla a su carpeta o a la de esta playlist. Te las propone siempre (recordar lo que dejas es opcional). Si el archivo está en Rekordbox, se corrige su ruta (con respaldo). |
+| **Links** (en una playlist) / **Copiar links** (en Por descargar) | Copia al portapapeles los links de lo que falta de Deezer u originales, uno por línea. |
+| **Más → Informe en Excel** | Informe de una playlist: estado de cada canción, dónde está y links. |
+| **Por descargar → Más → Exportar a Excel** | Todas las canciones que faltan, con links de Spotify y Deezer. |
 | **Unificar repetidos** | Revisa (sin mover nada) y luego unifica carpetas y canciones repetidas. |
 
 Carpetas por defecto en instalaciones nuevas (se cambian en el asistente o en Ajustes):
@@ -146,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.65.0 (playlists nuevas de Spotify y pantalla nueva):** aviso cuando creas una playlist en Spotify, con lo que falta por descargar. La interfaz se rehízo: Inicio, siete secciones con pestañas, buscador general (⌘K / Ctrl K), cinco tamaños de texto, íconos de un solo trazo y el verde solo para la acción principal.
+
 **2.64.0 (ajustes del equipo en la USB):** «USB para tocar» copia lo que elegiste en Rekordbox → Preferencias → DJ System: reproductores (`MYSETTING.DAT`, `MYSETTING2.DAT`), mezcladoras (`DJMMYSETTING.DAT`), la memoria (`DEVSETTING.DAT`), tu perfil y tu imagen para los platos (`rekordbox_customimage.jpeg`, en la raíz). El equipo no los aplica solo: hay que darle My Settings → LOAD, y cada modelo usa los que tiene. Los que guardó un equipo en la USB no se pisan sin preguntar. Tu imagen también puede ir como carátula (en las canciones sin carátula o en todas), solo en la USB. El mapeo MIDI y las preferencias de un controlador conectado al computador no van en una USB: viven en Rekordbox.
 
 **2.63.2:** una canción con «\\» en el nombre del archivo (como «Axwell /\\ Ingrosso») ya no hace fallar a Rekordbox. Organizar cambia esa barra por «_» en el archivo y corrige la ruta en tus programas de DJ (con Deshacer en el Historial). Si una canción no se puede agregar a Rekordbox, se avisa cuál es y las demás sí se guardan.
@@ -190,6 +206,12 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 **2.58.2:** **Cambios en Rekordbox** ya no se queda con la misma lista: las playlists que ya son de BrainOrder (las que agregaste desde Rekordbox y pasaron a la carpeta de su grupo, o las que tienen el mismo nombre que una de BrainOrder) entran solas a la foto y dejan de salir como «Creaste la playlist». Solo quedan las de verdad nuevas y las vacías repetidas. Y «Aplicar» aplica lo que se ve en cada lista (sin tocarla = «Dejar solo en Rekordbox»); antes, si no la cambiabas, no se mandaba nada.
 
 **Clic derecho en una playlist** (lista de la izquierda): **⚖️ Comparar con…** (canciones en común, solo en cada una, % de parecido, artistas compartidos, fechas, BPM/keys; las playlists para elegir se ordenan por nombre, fecha de creación, canciones agregadas hace poco, cantidad o más en común; con pestañas, buscador, Copiar y atajo para fusionar; no cambia nada), **Renombrar**, **🔁 Quitar las que ya están en otra** (marcas una o varias playlists —salen ordenadas por cuántas canciones tienen en común, con número y %—. Con una eliges en cuál de las dos se quedan las comunes. Con varias se desmantela la playlist en la que hiciste clic derecho: sus canciones que estén en alguna de las marcadas salen de ella, también en Spotify, y se quedan en esas; lo demás no se toca. Enter marca la resaltada y Cmd/Ctrl+Enter lo hace; sus archivos pasan a la carpeta de la que se las queda (con varias, la primera según tu prioridad en Reglas) y una copia repetida de la misma grabación va a `_duplicados`; sirve para ir disolviendo playlists de a poco; también desde Comparar con «Dejar las comunes en una sola»), **Fusionar con otra** (con las mismas opciones: 🔀 Todo o 🔁 Solo las que tienen en común), **🙈 Ocultar de mis estadísticas** (no cuenta en tus números ni en faltantes, pero se sigue organizando; se vuelve a mostrar igual o desde Estadísticas) o **Eliminar**, en todas partes: BrainOrder, su carpeta, Spotify, Rekordbox, Traktor, Serato, Engine DJ y M3U (los programas deben estar cerrados; se respaldan antes). Renombrar pasa sus archivos a la carpeta con el nombre nuevo. Fusionar agrega las canciones que falten a la otra playlist (también en Spotify), pasa sus archivos a esa carpeta (las repetidas a `_duplicados`) y elimina la primera. Eliminar la quita en todas partes y ordena sus archivos (los que están en otras playlists van a la carpeta de esas; el resto a `_Playlists eliminadas/<nombre>`) o los deja donde están: la música nunca se borra y todo se puede deshacer en Historial. La carpeta vieja no queda rezagada: lo que choca por nombre va a `_duplicados` y la basura del sistema se limpia; si algo no se puede mover, te avisa y esa carpeta no se toma como «playlist nueva». Si Spotify está en pausa, allá queda en la cola; al fusionar, mientras tanto las canciones ya se ven en la otra playlist con sus archivos (no parece que se hubieran borrado), y varias fusiones hacia la misma playlist se suman en la cola en vez de reemplazarse. Deezer y los archivos exportados no dejan cambiarse desde una app: el cambio queda en BrainOrder y tus programas.
+
+## Playlists nuevas en Spotify
+Cuando creas una playlist en Spotify, BrainOrder la encuentra sola, lee sus canciones, las cruza con tu música y te avisa cuántas te faltan por descargar: en la esquina de la app, en Inicio y con una notificación de macOS o Windows si la ventana no está al frente. Revisa al abrir y cada 30 minutos (Música nueva → Playlists nuevas: 15 min, 30 min, 1 h o 3 h, o apagarlo) y también al recargar la lista o Analizar todo.
+- Funciona mientras BrainOrder está abierta; lo que crees con la app cerrada te lo dice al abrirla.
+- Una playlist vacía espera: se avisa cuando ya tenga canciones. Las playlists de otros no avisan.
+- Cada revisión pide solo la lista de playlists (una consulta por cada 50), para cuidar la cuota de Spotify. En pausa no revisa y no se pierde ninguna.
 
 ## Playlists nuevas (carpetas y programas de DJ)
 BrainOrder te pregunta si quieres importar como playlist:
@@ -426,6 +448,7 @@ Las apps personales de Spotify tienen un límite de consultas. Si se excede, Spo
 | `rescate.py` | Canciones que solo quedaron en `_duplicados` |
 | `papelera.py` | Buscar en la papelera las canciones perdidas o que faltan |
 | `novedades.py` | Qué es nuevo en una playlist de tu programa de DJ (sin duplicar archivos ni playlists) |
+| `vigia_spotify.py` | Aviso de playlists nuevas en Spotify y notificaciones del sistema |
 | `grillas.py` | Grillas dudosas de Rekordbox: lee las grillas (ANLZ) y mide en el audio dónde cae el kick |
 
 ---

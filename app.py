@@ -27,6 +27,7 @@ import mismo_nombre  # noqa: E402
 import tildes  # noqa: E402
 import anios  # noqa: E402
 import avisos  # noqa: E402
+import vigia_spotify  # noqa: E402
 import orden  # noqa: E402
 import destinos  # noqa: E402
 import mik_dj  # noqa: E402
@@ -443,6 +444,8 @@ class Api:
             "rb_master": self._rb_master(),
             "spotify_paused": spotify_api.paused_until(),
             "spotify_queue": len(__import__("cola_spotify").load()),
+            "spotify_news": vigia_spotify.load()["news"],
+            "spotify_watch": self._sp_watch_info(),
             "ui": {**UI_DEFAULTS, **(self._cfg.get("ui") or {})},
             "stats_hidden": list(self._cfg.get("stats_hidden") or []),
             "pl_groups": dict(self._cfg.get("pl_groups") or {}),
@@ -1135,6 +1138,7 @@ class Api:
                     config.log(f"pendientes antes de cargar playlists: {e!r}")
             self._progress("Leyendo la lista de tus playlists…")
             metas, warnings, known, spotify_ok = self._list_all_sources()
+            fresh = self._sp_find([m for m in metas if m.get("source") == "spotify"]) if spotify_ok else []
 
             def merge(data):
                 old = {p["id"]: p for p in data["playlists"]}
@@ -1149,6 +1153,8 @@ class Api:
             self._update_sp(merge)
             analysis = self._build_analysis(light=True)
             self._progress(f"{len(metas)} playlists. Elige una y dale Analizar, o Analizar todo.")
+            if fresh:  # las nuevas se leen enseguida (aparte) y sale el aviso con lo que falta por descargar
+                threading.Thread(target=self._sp_read_new, args=(fresh,), daemon=True).start()
             return {"analysis": analysis, "foreign": known, "warnings": warnings,
                     "ask_foreign": [pid for pid, f in known.items() if f.get("choice") == "preguntar"]}
         return self._task(run, "list", "Cargar playlists")
@@ -1323,6 +1329,8 @@ class Api:
                     and not spotify_api.paused_until():
                 raise SpotifyError("No hay ninguna fuente activa. Conecta Spotify o activa Deezer / archivos en Conexiones.")
 
+            fresh = self._sp_find(playlists) if spotify_ok else []
+
             def put(data):
                 old = {p["id"]: p for p in data["playlists"]}
                 for p in playlists + others:  # lo que no se pudo leer conserva lo guardado
@@ -1336,11 +1344,157 @@ class Api:
             self._update_sp(put)
             self._set_stage(45, 100)
             analysis = self._build_analysis()
+            self._sp_announce([m["id"] for m in fresh], analysis)
             self._set_stage(0, 100, send=False)
             self._progress("Análisis listo.", 1)
             return {"analysis": analysis, "foreign": known, "warnings": warnings,
                     "ask_foreign": [pid for pid, f in known.items() if f.get("choice") == "preguntar"]}
         return self._task(run, "analyze:all", "Analizar todo")
+
+    # ---------- playlists nuevas en Spotify -> aviso con lo que falta por descargar ----------
+    def _sp_watch_info(self):
+        return {**vigia_spotify.options(self._cfg), "last": getattr(self, "_sp_last", None),
+                "choices": list(vigia_spotify.EVERY), "can_notify": plataforma.IS_MAC or plataforma.IS_WIN}
+
+    def _sp_find(self, metas):
+        """Playlists tuyas de Spotify que BrainOrder no conocía. Llamar ANTES de guardarlas en la caché."""
+        self._sp_last = time.time()
+        cached = [p["id"] for p in self._load_sp()["playlists"] if fuentes.source_of(p["id"]) == "spotify"]
+        try:
+            return vigia_spotify.find([m for m in metas if m["id"] != "liked"], [i for i in cached if i != "liked"],
+                                      self._cfg.get("deleted_playlists") or [])
+        except OSError as e:
+            config.log(f"playlists nuevas de Spotify: {e!r}")
+            return []
+
+    def _sp_announce(self, pids, analysis):
+        """Avisa (en la ventana y con una notificación del sistema) de las playlists nuevas ya leídas."""
+        by = {p["id"]: p for p in analysis or []}
+        items, later = [], []
+        for pid in pids:
+            p = by.get(pid)
+            if not p or p.get("pending"):
+                later.append(pid)
+                continue
+            if p.get("ignored"):
+                continue
+            rows = p.get("tracks") or []
+            items.append({"id": pid, "name": p["name"], "total": len(rows),
+                          "missing": sum(1 for r in rows if r["status"] == "missing"),
+                          "inbox": sum(1 for r in rows if r["status"] == "inbox")})
+        if later:
+            vigia_spotify.retry(later)
+        if not items:
+            return items
+        vigia_spotify.add(items)
+        focused = False
+        if self._window:
+            try:
+                self._window.evaluate_js(f"window.onSpotifyNew && onSpotifyNew({json.dumps(items)})")
+                focused = bool(self._window.evaluate_js("document.hasFocus()"))
+            except Exception as e:
+                config.log(f"aviso de playlists nuevas: {e!r}")
+        if vigia_spotify.options(self._cfg)["system"] and not focused:
+            n = sum(x["missing"] for x in items)
+            what = "No te falta ninguna canción." if not n else \
+                "1 canción por descargar." if n == 1 else f"{n} canciones por descargar."
+            title = f"Playlist nueva: {items[0]['name']}" if len(items) == 1 else f"{len(items)} playlists nuevas en Spotify"
+            threading.Thread(target=vigia_spotify.notify, args=(title, what), daemon=True).start()
+        return items
+
+    def _sp_read_new(self, fresh):
+        """Lee las canciones de las playlists nuevas, las cruza con tu música y avisa."""
+        todo = fresh[:vigia_spotify.MAX_ROUND]
+
+        def run():
+            sp, got = self._sp(), []
+            self._set_stage(0, 60)
+            for i, m in enumerate(todo):
+                self._progress(f"Leyendo «{m['name']}»…", i / len(todo))
+                try:
+                    tracks = sp.playlist_tracks(m["id"], None, m.get("total"))
+                except SpotifyPaused:
+                    if not got:
+                        raise
+                    break  # las que faltan siguen sin conocerse: se leen en la próxima revisión
+                except SpotifyError as e:
+                    config.log(f"playlist nueva «{m['name']}»: {e}")
+                    continue
+                got.append({**m, "source": "spotify", "tracks": tracks, "analyzed_snapshot": m.get("snapshot")})
+            if not got:
+                return {"items": []}
+
+            def put(data):
+                new = {p["id"]: p for p in got}
+                have = {p["id"] for p in data["playlists"]}
+                for p in data["playlists"]:
+                    if p["id"] in new:
+                        p.update(new[p["id"]])
+                data["playlists"] = [p for i, p in new.items() if i not in have] + data["playlists"]
+            self._update_sp(put)
+            self._set_stage(60, 100)
+            ids = [p["id"] for p in got]
+            analysis = self._build_analysis(focus=set(ids))
+            self._set_stage(0, 100, send=False)
+            return {"items": self._sp_announce(ids, analysis)}
+        return self._task(run, "spotify_new", "Playlists nuevas de Spotify")
+
+    def spotify_check_new(self, auto=False):
+        """Pregunta a Spotify si hay playlists nuevas (solo la lista: pocas consultas). auto: lo llama el vigilante."""
+        def look():
+            sp = self._sp()
+            metas = sp.list_mine()
+            if auto and self._running:  # empezó otra tarea (puede estar creando una playlist): en un momento se repite
+                return None
+            self._register_foreign(sp)
+            return self._sp_find(metas)
+        if not self._spotify_on():
+            return {"ok": False, "error": "Conecta Spotify para revisar si hay playlists nuevas."}
+        out = {"fresh": look()} if auto else self._task(lambda: {"fresh": look()}, "spotify_look", "Buscar playlists nuevas")
+        fresh = out.pop("fresh", None)
+        if out.get("ok") is False:
+            return out
+        if fresh:
+            r = self._sp_read_new(fresh)
+            if not r.get("ok"):
+                return r
+            out["items"] = r.get("items") or []
+        return {"ok": True, "items": [], **out, "busy": fresh is None, "watch": self._sp_watch_info()}
+
+    def spotify_watch_set(self, opts):
+        """Aviso de playlists nuevas: {on, every (minutos), system (notificación del sistema)}."""
+        with config.CFG_LOCK:
+            cur = {**vigia_spotify.options(self._cfg), **{k: v for k, v in (opts or {}).items() if k in vigia_spotify.DEFAULTS}}
+            self._cfg["spotify_watch"] = vigia_spotify.options({"spotify_watch": cur})
+            config.save(self._cfg)
+        return {"ok": True, "watch": self._sp_watch_info()}
+
+    def spotify_notify_test(self):
+        ok = vigia_spotify.notify("BrainOrder", "Así te aviso cuando haya una playlist nueva en Spotify.")
+        return {"ok": ok, "error": None if ok else "No pude mostrar la notificación del sistema."}
+
+    def spotify_news_seen(self, pid=None):
+        vigia_spotify.seen(pid)
+        return {"ok": True, "news": vigia_spotify.load()["news"]}
+
+    def _watch_spotify(self):
+        """Al abrir y luego cada N minutos (Ajustes; 30 por defecto) mira si creaste playlists en Spotify."""
+        wait = 25
+        while True:
+            time.sleep(20)
+            wait -= 20
+            opts = vigia_spotify.options(self._cfg)
+            wait = min(wait, opts["every"] * 60)
+            if wait > 0 or not opts["on"] or not self._cfg.get("setup_done"):
+                continue
+            try:
+                if self._running or spotify_api.paused_until() or spotify_api.down_until() or not self._spotify_on():
+                    continue  # se vuelve a mirar en 20 s, sin gastar consultas
+                r = self.spotify_check_new(auto=True)
+                wait = 60 if r.get("busy") else opts["every"] * 60
+            except Exception as e:
+                wait = 300  # sin internet o Spotify fallando: se reintenta en 5 min
+                config.log(f"vigilante de playlists de Spotify: {e!r}")
 
     # ---------- reglas ----------
     def _roots(self):
@@ -5263,6 +5417,7 @@ class Api:
         threading.Thread(target=self._watch_inbox, daemon=True).start()
         threading.Thread(target=self._watch_rekordbox, daemon=True).start()
         threading.Thread(target=self._watch_mik, daemon=True).start()
+        threading.Thread(target=self._watch_spotify, daemon=True).start()
         return {"ok": True}
 
     # ---------- cambios hechos a mano en Rekordbox -> ¿también en Spotify? ----------
@@ -9661,7 +9816,7 @@ def main():
     config.log(f"{config.CREDIT} · {config.COPYRIGHT}")
     win = webview.create_window(f"BrainOrder · by {config.AUTHOR}", str(HERE / "ui.html"), js_api=_front(api),
                                 width=1280, height=820, min_size=(900, 600),
-                                background_color="#0d0e12")
+                                background_color="#1c1e22")
     api._window = win
     _guard_close(api, win)
     import inspect

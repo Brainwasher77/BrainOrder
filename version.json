@@ -1,5 +1,5 @@
 {
-  "version": "2.64.0",
-  "build": 155,
-  "notes": "USB para tocar: ahora también lleva tus ajustes del equipo de Rekordbox (reproductores CDJ/XDJ y mezcladoras DJM) y tu imagen para los platos. En el equipo: My Settings → LOAD. Si guardaste ajustes en la USB desde un equipo, se respetan. Puedes usar tu imagen como carátula en las canciones que no tienen."
+  "version": "2.65.0",
+  "build": 156,
+  "notes": "Te aviso cuando crees una playlist en Spotify: BrainOrder la lee sola y te dice cuántas canciones te faltan por descargar (en la app y con una notificación del sistema). Y la pantalla es nueva: Inicio con lo que sigue, siete secciones con pestañas en vez de veintidós, tus playlists siempre a la vista y un buscador con ⌘K / Ctrl K."
 }
