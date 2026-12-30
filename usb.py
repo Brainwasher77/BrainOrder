@@ -253,6 +253,9 @@ def load(root):
         for f in files.values():  # solo rutas dentro de Contents: el registro viene de una memoria que pudo tocar otro
             if not f["p"].startswith("Contents/") or ".." in f["p"].split("/") or "\\" in f["p"]:
                 return None
+        for a in [f.get("a") for f in files.values() if f.get("a")] + d.get("old", []):
+            if not re.fullmatch(r"PIONEER/USBANLZ/P[0-9A-F]{3}/[0-9A-F]{8}/ANLZ\d{4}", a):
+                return None
         return d
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -314,19 +317,31 @@ def _anlz_src(share, t):
     return out
 
 
-def _anlz_dir(cid):
+def _stem(cid, f):
+    """Dónde quedó el análisis de una canción (sin extensión). Sin «a»: USB hecha con la 2.63.0, que usaba una
+    carpeta que los equipos no encontraban."""
+    if f.get("a"):
+        return f["a"]
     h = hashlib.md5(cid.encode()).hexdigest()
-    return f"PIONEER/USBANLZ/P{h[:3].upper()}/{h[3:11].upper()}"
+    return f"PIONEER/USBANLZ/P{h[:3].upper()}/{h[3:11].upper()}/ANLZ0000"
 
 
-def _marks(root, cid):
+def _marks(root, stem):
     h = hashlib.md5()
     for e in ("DAT", "EXT"):
         try:
-            h.update(P.marks(Path(_j(root, f"{_anlz_dir(cid)}/ANLZ0000.{e}")).read_bytes()))
+            h.update(P.marks(Path(_j(root, f"{stem}.{e}")).read_bytes()))
         except OSError:
             return None
     return h.hexdigest()
+
+
+def _own_cues(root, stem, path):
+    try:
+        raw = Path(_j(root, stem + ".DAT")).read_bytes()
+    except OSError:
+        return False
+    return P.has_cues(raw) and dict(P.tags(raw)).get(b"PPTH") == P._ppth(path)
 
 
 def plan(lib, root, music_root, share, sel=None, progress=None):
@@ -335,6 +350,7 @@ def plan(lib, root, music_root, share, sel=None, progress=None):
     old = (man or {}).get("files", {})
     nodes = _chosen(lib, None if sel is None else set(sel))
     need = list(dict.fromkeys(c for n in nodes if not n["folder"] for c in lib["entries"].get(n["id"], [])))
+    stems = {_stem(c, f): c for c, f in old.items()}  # dos rutas pueden caer en la misma carpeta: ANLZ0000, ANLZ0001…
     taken, items, missing, anlz, edited, add, plain = set(), {}, [], [], [], 0, 0
     for i, cid in enumerate(sorted(need, key=lambda c: (c not in old, c))):  # las que ya están conservan su nombre
         if progress and i % 500 == 0:
@@ -355,14 +371,26 @@ def plan(lib, root, music_root, share, sel=None, progress=None):
             it["do"] = "" if have else "copy"
         else:
             it["do"] = "" if o["p"] == rel else "move"
+        d, k = P.anlz_dir("/" + rel), 0
+        if o and os.path.dirname(_stem(cid, o)) == d:
+            it["a"] = _stem(cid, o)
+        else:
+            while stems.get(f"{d}/ANLZ{k:04d}", cid) != cid:
+                k += 1
+            it["a"] = f"{d}/ANLZ{k:04d}"
+            stems[it["a"]] = cid
         src = _anlz_src(share, t)
         plain += "DAT" not in src
         it["sig"] = hashlib.md5(repr((sorted((e, x[1], x[2]) for e, x in src.items()), t["cues"], rel)).encode()).hexdigest()
-        if not o or o.get("sig") != it["sig"] or not os.path.exists(_j(root, f"{_anlz_dir(cid)}/ANLZ0000.DAT")):
+        if not o or o.get("sig") != it["sig"] or o.get("a") != it["a"] or \
+                not os.path.exists(_j(root, it["a"] + ".DAT")):
             anlz.append(cid)
-            now = _marks(root, cid) if o and o.get("mk") else None
+            now = _marks(root, _stem(cid, o)) if o and o.get("mk") else None
             if now and now != o["mk"]:
                 edited.append(cid)
+            elif it["a"] != (o or {}).get("a") and _own_cues(root, it["a"], "/" + rel):
+                edited.append(cid)  # el equipo no tenía análisis, hizo el suyo y ahí le pusiste cues
+                it["dev"] = it["a"]
             if not o:
                 add += sum((x[1] // 32768 + 1) * 32768 for x in src.values())
         if it["do"] == "copy":
@@ -447,10 +475,12 @@ def _copy(src, dst, mtime, stop, tick):
 def _rm(root, rel, top):
     """Quita un archivo que puso BrainOrder y las carpetas que queden vacías (nunca más arriba de top)."""
     p = _j(root, rel)
-    try:
-        os.unlink(p)
-    except FileNotFoundError:
-        pass
+    for x in (p, os.path.join(os.path.dirname(p), "._" + os.path.basename(p))):  # «._» = compañero oculto del Mac
+        try:
+            os.unlink(x)
+        except OSError:
+            if x == p and os.path.exists(p):
+                raise
     d = os.path.dirname(p)
     while len(d) > len(_j(root, top)):
         try:
@@ -511,7 +541,7 @@ def _export(lib, pl, man, arts):
                        "type": P.FILE_TYPES.get(it["p"].rsplit(".", 1)[-1].lower(), 0), "year": t["year"],
                        "plays": t["plays"], "comment": cut(t["comment"]), "added": t["added"], "released": t["released"],
                        "path": "/" + it["p"], "file": it["p"].rsplit("/", 1)[-1],
-                       "anlz": f"/{_anlz_dir(c)}/ANLZ0000.DAT", "analyzed": today})
+                       "anlz": f"/{it['a']}.DAT", "analyzed": today})
     num, order, nodes = {n["id"]: i for i, n in enumerate(pl["nodes"], 1)}, defaultdict(int), []
     for n in pl["nodes"]:
         nodes.append({"id": num[n["id"]], "parent": num.get(n["parent"], 0), "order": order[n["parent"]],
@@ -639,13 +669,18 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
             if stop():
                 _save(root, man)
                 raise Stopped("Paraste la copia. Lo que ya pasó queda en la USB; la próxima vez sigue desde ahí.")
-        d, path = _anlz_dir(c), "/" + items[c]["p"]
+        new, path, was = items[c]["a"], "/" + items[c]["p"], _stem(c, files[c])
+        if was != new and files[c].get("sig"):
+            man.setdefault("old", []).append(was)  # se quita al final, cuando la lista nueva ya está escrita
         if c in keep:  # cambiaste sus cues o su grilla en el equipo: solo se actualiza la ruta
+            if items[c].get("dev"):
+                files[c].update(a=new, sig=items[c]["sig"], mk="equipo")
+                continue
             for e in ("DAT", "EXT", "2EX"):
-                p = Path(_j(root, f"{d}/ANLZ0000.{e}"))
+                p = Path(_j(root, f"{was}.{e}"))
                 if p.exists():
-                    _write(str(p), P.repath(p.read_bytes(), path))
-            files[c]["sig"] = items[c]["sig"]
+                    _write(_j(root, f"{new}.{e}"), P.repath(p.read_bytes(), path))
+            files[c].update(a=new, sig=items[c]["sig"])
             continue
         raw = {}
         for e, x in _anlz_src(share, T[c]).items():
@@ -655,8 +690,8 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
                 pass
         out = P.build_anlz(path, T[c]["cues"], raw.get("DAT"), raw.get("EXT"), raw.get("2EX"))
         for e, data in out.items():
-            _write(_j(root, f"{d}/ANLZ0000.{e}"), data)
-        files[c].update(sig=items[c]["sig"], mk=hashlib.md5(P.marks(out["DAT"]) + P.marks(out["EXT"])).hexdigest())
+            _write(_j(root, f"{new}.{e}"), data)
+        files[c].update(a=new, sig=items[c]["sig"], mk=hashlib.md5(P.marks(out["DAT"]) + P.marks(out["EXT"])).hexdigest())
     say("Carátulas…", 0.93)
     arts = _artwork(root, share, lib, items, man)
     # 3) lo que cambió de carpeta y, enseguida, la lista del equipo
@@ -685,11 +720,14 @@ def run(lib, pl, root, share, parent, name="", replace=False, use_rb=False, prog
         f = files.pop(c)
         if f["p"].casefold() not in live:
             _rm(root, f["p"], "Contents")
-        for e in ("DAT", "EXT", "2EX"):
-            _rm(root, f"{_anlz_dir(c)}/ANLZ0000.{e}", "PIONEER/USBANLZ")
+        man.setdefault("old", []).append(_stem(c, f))
     for rel in stale:
         if rel.casefold() not in live:
             _rm(root, rel, "Contents")
+    used = {_stem(c, f) for c, f in files.items()}
+    for a in set(man.pop("old", [])) - used:
+        for e in ("DAT", "EXT", "2EX"):
+            _rm(root, f"{a}.{e}", "PIONEER/USBANLZ")
     # 5) comprobar
     say("Comprobando la USB…", 0.98)
     bad = check(root)
@@ -708,6 +746,7 @@ def check(root):
     if pdb is None:
         return ["La lista de la USB no se puede leer" if broken else "Falta la lista de la USB"]
     bad = [t["title"] for t in pdb["tracks"].values()
-           if _size(_j(root, t["path"])) <= 0 or _size(_j(root, t["anlz"])) <= 0]
+           if _size(_j(root, t["path"])) <= 0 or _size(_j(root, t["anlz"])) <= 0 or
+           os.path.dirname(t["anlz"]).strip("/") != P.anlz_dir(t["path"])]
     bad += [f"playlist {k}" for k, v in pdb["entries"].items() if any(i not in pdb["tracks"] for i in v)]
     return bad

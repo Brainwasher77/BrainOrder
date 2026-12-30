@@ -1,5 +1,5 @@
 {
- "build": 152,
+ "build": 153,
  "files": {
   ".gitattributes": "7fd0aba17a06ec8704b6dbcf65082a33aec44138417c368d22144224b8a74fea",
   ".github/workflows/instaladores.yml": "1899066dfe2cee567f78cfa226c4e150843e9e9bf70ab3268ab361ad2d777922",
@@ -7,7 +7,7 @@
   "Instalar BrainOrder (Windows).bat": "9b8271c00628ce66b09f0e495f93c3d985625a918937f247ba553efd0717bf04",
   "Instalar BrainOrder.command": "5eedfb7c5d46f469bb65817b8a627f0e38e5960c6e11e140ff48db74078e5ac5",
   "LICENSE": "1f7079691b664d89c2e5a9fda91896f0ec843030644ad98f0b226e1565a37461",
-  "README.md": "6c702ec6a0848cd27a848e3b7d34d84132706766d38a55e343e64a34864e9628",
+  "README.md": "3b1cc7cb22a38416b0f254b41377065e337dc0136b43fac0eaccf85f6da387f7",
   "accesos.py": "3a6c6e421e4183cab274ee2228d739937bf8285ed033e1bfed96c6f84b2313d9",
   "actualizador.py": "41ab6d3e3374878d254de32b2f04004de44d8b442b885e9181678e85f06c6593",
   "anios.py": "92d90121796d5746f326dbfbcda2112630730d9826e387f66fb2bb0a95c4f17d",
@@ -77,7 +77,7 @@
   "ct/test_unificar_carpetas.py": "5ca8d35cc34c384d7eb9dc3de26192cc8be387d90cd7ea2bb39552c1c24f4aa9",
   "ct/test_unificar_misma_grabacion.py": "ace0c6a73a4974fe3ceda7534107c9f00529e4e247c5f2f4ebcaf1449c754c52",
   "ct/test_usar_version.py": "4375390370c029d04143d55285e5d7a4be683b31576b39448d77a1c48176c621",
-  "ct/test_usb.py": "86be6519061969714a97d3a2603fc19fa806ed485a624197d31f4c74a441b013",
+  "ct/test_usb.py": "8941a93a0034b26965ce6ad95dc53a7e31af283e6dfc3ac0e22047c94e458d08",
   "ct/test_vigilante_turno.py": "9dbd04067eec58f5f99db8fe3056d0478e366ef0bda3ae5caefb9c32c1974b08",
   "cues_fix.py": "28b6d00b2141c9dee7499887cdc977aa9e0d95f4c942ed7cd23e235ce1ef8a53",
   "deezer.py": "5078d249c276da26df9996292c846a6818ae29978fdd09b7010ea9cc847ff2b5",
@@ -140,13 +140,13 @@
   "tildes.py": "c3e8cab38ab7c7ee93d4ced0c2e48b4d237896468066e6b749db23c94911a487",
   "ui.html": "6403941445ba4f2e05392c5570ecc261b875ba43fc4193a4c0d7ecc8fe5c77a7",
   "unificar.py": "1dedb7dd020c2fb399cd75eea933167be917af35bf9597e2b36ca2b8a208d38c",
-  "usb.py": "27de4df9db193dee1611f0c7d521fd127dba584d11308383b3a851f524689e92",
-  "usb_pioneer.py": "ec07f60605992a257ab6b7a0dda75e9eb11a66b3bda94fc51f35e9a9207d9e57",
-  "version.json": "b27491b2b1d143210106533857c7b20c9f010d9ba391c56aac395f6c426027f1",
+  "usb.py": "1ea718eaa8e5e54c7d6a8651e3ecee6e517b096f9f2d51893e6ae84ce2c3a950",
+  "usb_pioneer.py": "cd80af05143e166f5ed869a676a4efb239c46fbb912ac83f28536fddc238631c",
+  "version.json": "5e85643ef81b03a9242fab0637a9bd1daab3e0d948d68d00a55d2984bf9eee8d",
   "windows/abrir.cmd": "0178084b72ccf99f266d37fcf98f5786216c8961880b0ebda6611e2bb97c93dc",
   "windows/abrir.vbs": "2593304620b4bb2827bff8c7b8af17ba1d6f212798de1dc1b1dd477ab611f077"
  },
  "key": "principal",
- "signature": "3ffb1297924c9de417fc43908e70d10362f5c307de7776ac1579624ff3f9fc548bb00f96afb17e763bff2ce300c619475683d08c79d0a79ee6e164e3a7cea803",
- "version": "2.63.0"
+ "signature": "48a260ee589997e80cdcca7d9c8b775298fb910695b7fc7c8df1bcbeb5058c7fd6862892aada1531adad24c79eff110a6aa6d5b2dacd470a8ecffb3f5a787104",
+ "version": "2.63.1"
 }

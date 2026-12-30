@@ -348,6 +348,22 @@ def build_anlz(path, cues, dat=None, ext=None, two=None):
     return out
 
 
+def anlz_dir(path):
+    """Carpeta donde el equipo BUSCA el análisis: la calcula de la ruta de la canción y no mira la que dice la lista.
+    Comprobado con 3.888 canciones exportadas por Rekordbox y con lo que escribió un XDJ-XZ."""
+    b, h = path.encode("utf-16-le", "replace"), 0
+    for i in range(0, len(b), 2):
+        c = b[i] | b[i + 1] << 8
+        h = (((h * 0x5BC9 + c) & 0xFFFFFFFF) * 0x93B5 + c) & 0xFFFFFFFF
+    h %= 200003
+    top = sum((h >> s & 1) << k for k, s in enumerate((0, 2, 6, 7, 9, 13, 16)))
+    return f"PIONEER/USBANLZ/P{top:03X}/{h:08X}"
+
+
+def has_cues(raw):
+    return any(cc == b"PCOB" and t[18:20] != b"\0\0" for cc, t in tags(raw))
+
+
 def repath(raw, path):
     """Cambia solo la ruta (la canción cambió de carpeta) y deja lo demás como lo dejó el equipo."""
     return _file([_ppth(path)] + [t for cc, t in tags(raw) if cc != b"PPTH"])

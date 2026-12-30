@@ -1,5 +1,5 @@
 {
-  "version": "2.63.0",
-  "build": 152,
-  "notes": "Nueva sección «USB para tocar»: pasa tus playlists de Rekordbox a una memoria con sus carpetas, su orden, grillas y cues, sin repetir canciones, y la mantiene al día. En prueba: revísala en tu equipo antes de tocar con ella."
+  "version": "2.63.1",
+  "build": 153,
+  "notes": "USB para tocar: la onda, la grilla y los cues ahora salen en el equipo (se guardaban en una carpeta que los CDJ/XDJ no encuentran). Conecta la USB, dale «Pasar a la USB» y se acomoda sin volver a copiar la música."
 }

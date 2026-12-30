@@ -110,6 +110,41 @@ assert struct.unpack_from(">I", co2, 28)[0] == 88 + 10 and co2[20 + 98:20 + 102]
 assert dict(ext)[b"PSSI"] != pssi and P._pssi(pssi) == dict(ext)[b"PSSI"], "frases enmascaradas"
 assert {p: p.stat().st_mtime_ns for p in music.rglob("*")} == before, "tu música no se toca"
 
+# el análisis va en la carpeta que calcula el equipo (rutas y carpetas de USB reales, una hecha por un XDJ-XZ)
+for a, b in (("/Contents/Loopmasters/UnknownAlbum/Demo Track 1.mp3", "P016/0000875E"),
+             ("/Contents/Norbak/UnknownAlbum/N\xf8rbak - Crawdads Singing (Need a Shorter Ve.aif", "P037/00003B6F"),
+             ("/Contents/Blured/UnknownAlbum/Blured - Feel This 1.mp3", "P037/00003B6F")):
+    assert P.anlz_dir(a) == "PIONEER/USBANLZ/" + b, (a, P.anlz_dir(a))
+stems = [t["anlz"] for t in pdb()["tracks"].values()]
+assert len(set(stems)) == N and all(P.anlz_dir(t["path"]) in t["anlz"] for t in pdb()["tracks"].values())
+
+# USB hecha con la 2.63.0: se acomodan los análisis sin volver a copiar la música y no queda nada viejo
+reg = stick / "BrainOrder/usb.json"
+d = json.loads(reg.read_text())
+for c, f in d["files"].items():
+    for e in (".DAT", ".EXT"):
+        w = stick / (usb._stem(c, {}) + e)
+        w.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(stick / (f["a"] + e), w)
+    del f["a"]
+reg.write_text(json.dumps(d))
+own = stick / P.anlz_dir("/" + d["files"]["7"]["p"])  # el equipo analizó esta y ahí le pusieron un cue
+(own / "ANLZ0000.DAT").write_bytes(P._file([P._ppth("/" + d["files"]["7"]["p"]), P._pcob([{"hot": 1, "ms": 9}], True)]))
+pl, r = go()
+assert r["copied"] == 0 and len(pl["anlz"]) == N and pl["edited"] == ["7"] and not r["bad"], (r, pl["edited"])
+assert len(list((stick / "PIONEER/USBANLZ").rglob("*.DAT"))) == N
+assert P.has_cues((own / "ANLZ0000.DAT").read_bytes())
+assert go()[1] is None
+pl, r = go(use_rb=True)
+
+# dos canciones que caen en la misma carpeta
+real, P.anlz_dir = P.anlz_dir, lambda p: "PIONEER/USBANLZ/P001/00000001" if "/House/" in p else real(p)
+pl, r = go()
+assert not r["bad"] and len({t["anlz"] for t in pdb()["tracks"].values()}) == N and go()[1] is None
+P.anlz_dir = real
+pl, r = go()
+assert not r["bad"] and go()[1] is None and len(list((stick / "PIONEER/USBANLZ").rglob("*.DAT"))) == N
+
 # otra vez sin cambios: nada que hacer
 pl, r = go()
 assert r is None and not (pl["copy"] or pl["anlz"] or pl["gone"]), pl["anlz"][:3]
