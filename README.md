@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.68.1 (teclado):** en los vinilos, ← → pasa, espacio (o Enter) abre y escribir va directo al buscador. En una playlist, ↑ ↓ escoge la canción y la pone a sonar (con la flecha hundida suena donde pares), Enter pausa o sigue y espacio vuelve al cajón, en el disco de esa playlist. En las demás pantallas el espacio sigue pausando. Reemplaza las teclas de 2.67.0 y 2.67.1.
+
 **2.68.0 (Liquid Glass):** segundo tema, se elige en Configuración → General → Apariencia (`theme`: `grafito` o `glass`). El fondo es la carátula del disco del frente, o de la playlist abierta, muy desenfocada; su brillo se ajusta para que el texto siempre se lea. El cajón de vinilos se dibuja en un lienzo con la perspectiva calculada por la app, porque WebKit en Mac pintaba planos los giros 3D. Inicio usa todo el ancho.
 
 **2.67.1 (volver a los vinilos):** en una playlist abierta desde el cajón, ↓ vuelve a Inicio en el mismo disco, con el mismo grupo y orden.

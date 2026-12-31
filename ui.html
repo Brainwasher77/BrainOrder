@@ -443,6 +443,8 @@ main select,.modal select,.df select,.prow select,select.rg{background-color:var
 .vinyl{position:absolute;border-radius:50%;background:conic-gradient(from 20deg,rgba(255,255,255,0) 0 8%,rgba(255,255,255,.26) 13%,rgba(255,255,255,0) 19% 58%,rgba(255,255,255,.26) 63%,rgba(255,255,255,0) 69%),repeating-radial-gradient(circle,#08090a 0 2px,#1b1d20 3px 4px)}
 .plcov .vinyl{left:40px;top:4px;width:96px;height:96px} .pv-play .plcov .vinyl{animation:vSpin 2.4s linear infinite}
 #pvCov{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.12);display:none} .pv-play #pvCov{animation:vSpin 6s linear infinite}
+#tbl tr.cur{scroll-margin:56px 0 120px} #tbl tr.cur>td{background:rgba(200,245,60,.085)} #tbl tr.cur>td:first-child{box-shadow:-4px 0 0 var(--acid)}
+.plk{display:block;margin-top:5px;font-size:var(--t-xs)}
 /* el cajón de vinilos de Inicio */
 .vn{margin:0 0 26px;outline:none}
 .vntabs{display:flex;flex-wrap:wrap;justify-content:center;margin-bottom:2px}
@@ -546,7 +548,7 @@ body.glass #tasks{background:none}
 <div class="wm" aria-hidden="true">BrainOrder by @BRAINWASHERDJ</div>
 <div class="modal-bg" id="mbg"><div class="modal" id="modal"></div></div>
 <div id="toasts" role="status" aria-live="polite"></div>
-<div id="pvBar"><img id="pvCov" alt="" onerror="this.style.display='none'"><button class="pvp ib" id="pvPlay" onclick="pvToggle()" title="Reproducir / pausar (barra espaciadora)"></button>
+<div id="pvBar"><img id="pvCov" alt="" onerror="this.style.display='none'"><button class="pvp ib" id="pvPlay" onclick="pvToggle()" title="Reproducir / pausar"></button>
   <div class="pvt"><b id="pvName"></b><span id="pvInfo"></span><input type="range" id="pvSeek" min="0" max="1000" value="0" oninput="pvSeekTo(this.value)"></div>
   <span class="mono" id="pvTime" style="font-size:12px;color:var(--mute);white-space:nowrap">0:00</span>
   <button class="ghost" onclick="pvJump(-15)" title="Atrás 15 s">−15</button><button class="ghost" onclick="pvJump(15)" title="Adelante 15 s">+15</button>
@@ -780,19 +782,19 @@ function vnBuild(){
   const r = VN.root = document.createElement('div'); r.className = 'vn';
   r.innerHTML = `<div class="vntabs"></div><div class="vnst" role="img" aria-label="Tus playlists en un cajón de discos"><canvas></canvas></div><div class="vnin" aria-live="polite"></div>
     <div class="vnct"><select aria-label="Ordenar"><option value="n">Por nombre</option><option value="t">Las más grandes</option><option value="m">Las más incompletas</option></select>
-      <div class="m"><input class="vnsc" type="range" min="0" step="0.01" aria-label="Pasar los discos"><button class="primary" title="Flecha arriba">Abrir</button></div>
+      <div class="m"><input class="vnsc" type="range" min="0" step="0.01" aria-label="Pasar los discos"><button class="primary" title="Barra espaciadora">Abrir</button></div>
       <input class="search" id="vnQ" type="search" placeholder="Buscar playlist" aria-label="Buscar playlist" autocomplete="off"></div>
-    <div class="vnk">Flechas ← → para pasar, ↑ para abrir, ↓ para volver, espacio para buscar</div>`;
+    <div class="vnk">Flechas ← → para pasar, espacio para abrir, escribe para buscar</div>`;
   const st = r.querySelector('.vnst'), sc = r.querySelector('.vnsc');
   r.querySelector('select').onchange = e => { VN.sort = e.target.value; vnSwap(); e.target.blur(); };
   r.querySelector('.m .primary').onclick = vnOpen;
   sc.oninput = () => { VN.scrubbing = true; clearTimeout(VN.snap); vnGo(+sc.value, true); VN.snap = setTimeout(() => { VN.scrubbing = false; vnGo(Math.round(VN.target), true); vnFlush(); }, 240); };
   r.querySelector('#vnQ').oninput = e => vnFind(e.target.value);
-  r.querySelector('#vnQ').onkeydown = e => { 
-    if(e.key==='Enter' || e.key==='ArrowUp'){ e.preventDefault(); if(!e.repeat && (VN.q.trim() || e.key==='ArrowUp')) vnOpen(); }
-    if(!e.target.value && e.key===' ') e.preventDefault();
-    if(!e.target.value && (e.key==='ArrowRight' || e.key==='ArrowLeft')){ e.preventDefault(); vnGo(Math.round(VN.target) + (e.key==='ArrowRight' ? 1 : -1), true); }
-    if(e.key==='Escape'){ e.target.value = ''; VN.q = ''; e.target.blur(); } };
+  r.querySelector('#vnQ').onkeydown = e => {
+    const v = e.target.value, out = () => { e.target.value = ''; VN.q = ''; e.target.blur(); };
+    if(e.key==='Enter' || !v && e.code==='Space'){ e.preventDefault(); if(!e.repeat) vnOpen(); }
+    if(e.key==='ArrowRight' || e.key==='ArrowLeft'){ e.preventDefault(); out(); vnGo(Math.round(VN.target) + (e.key==='ArrowRight' ? 1 : -1), true); }  // ya lo encontraste: las flechas vuelven a pasar discos
+    if(e.key==='Escape') out(); };
   st.addEventListener('pointerdown', e => { if(e.button) return; VN.moved = false; VN.drag = {x:e.clientX, p:VN.pos, lx:e.clientX, lt:performance.now(), v:0}; });
   addEventListener('pointermove', e => {
     const d = VN.drag; if(!d) return; if(!e.buttons){ vnUp(); return; }
@@ -924,29 +926,51 @@ function vnOpen(){  // el disco pasa a ser la carátula de la playlist: una sola
   c.animate([{transformOrigin:'0 0', transform:`translate(${a.left-z.left}px,${a.top-z.top}px) scale(${a.width/z.width})`},{transformOrigin:'0 0', transform:'none'}], {duration:460, easing:'cubic-bezier(.2,.85,.25,1)'});
   v.animate([{transform:'translateX(-36px)', opacity:0},{transform:'translateX(-36px)', opacity:0, offset:.45},{transform:'none', opacity:1}], {duration:820, easing:'cubic-bezier(.2,.85,.25,1)'});
 }
-function vnBack(){  // ↓ en una playlist abierta desde los vinilos: la carátula regresa a su disco, en el mismo lugar del cajón
+function vnBack(){  // espacio en una playlist: la carátula regresa a su disco del cajón
   const b = $('plCov'), a = b && b.querySelector('.cv').getBoundingClientRect(), ghost = b && b.querySelector('.cv').cloneNode(true);
-  VN.from = null; VN.hover = -1; VN.flip = true; try{ show('home'); }finally{ VN.flip = false; } $('main').scrollTop = VN.top || 0;
+  const m = /^pl:(\d+)$/.exec(S.view), id = m && S.analysis[+m[1]] && S.analysis[+m[1]].id, top = VN.from === S.view ? VN.top || 0 : 0;
+  VN.hover = -1; VN.flip = true; try{ show('home'); }finally{ VN.flip = false; } $('main').scrollTop = top;
+  let k = VN.list.findIndex(p => p.id === id); if(k < 0 && VN.group !== null){ VN.group = null; vnSync(); k = VN.list.findIndex(p => p.id === id); }  // la abriste desde la lista: el cajón se para en su disco
+  if(k < 0) return; if(k !== Math.round(VN.target) || VN.pos !== VN.target){ VN.pos = VN.target = k; VN.vel = 0; vnPaint(); }
   const z = VN.list[VN.at] && vnFront(); if(!z || !a || !a.width || a.bottom < 0 || calm()) return;
   delete ghost.dataset.cv; Object.assign(ghost.style, {position:'fixed', left:z.left+'px', top:z.top+'px', width:z.width+'px', height:z.height+'px', borderRadius:vnRound()*VN.k+'px', zIndex:40, pointerEvents:'none', transformOrigin:'0 0'});
   document.body.append(ghost); VN.hide = VN.list[VN.at].id; vnPaint(); const end = () => { ghost.remove(); VN.hide = null; vnPaint(); };
   const an = ghost.animate([{transform:`translate(${a.left-z.left}px,${a.top-z.top}px) scale(${a.width/z.width})`},{transform:'none'}], {duration:420, easing:'cubic-bezier(.2,.85,.25,1)'}); an.onfinish = an.oncancel = end;
 }
+// teclas libres: no estás escribiendo, no hay ventana ni menú abierto, y el botón que tenga el foco no lo elegiste con Tab
+const keyFree = (e, range) => { const t = e.target; if(e.metaKey || e.ctrlKey || e.altKey || $('mbg').classList.contains('show') || $('cmenu').classList.contains('show') || t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName)) return false;
+  return t.tagName !== 'INPUT' || /^(checkbox|radio)$/.test(t.type) || !!range && t.type==='range' && t.id!=='pvSeek'; };
+let TABBED = false; addEventListener('keydown', e => { if(e.key==='Tab') TABBED = true; }, true); addEventListener('pointerdown', () => { TABBED = false; }, true);
+const keyTab = e => TABBED && !!(e.target.closest && e.target.closest('button,a,summary'));
+// ---------- dentro de una playlist: ↑ ↓ escoge la canción y la pone a sonar · Enter pausa o sigue · espacio vuelve a los vinilos ----------
+const AL = {view:null, pk:null, i:-1, t:0};
+const alRows = () => [...document.querySelectorAll('#tbl .pv[data-pk]')];
+function alMark(){ if(AL.view !== S.view) return; const l = alRows(); if(!(l[AL.i] && l[AL.i].dataset.pk === AL.pk)) AL.i = l.findIndex(b => b.dataset.pk === AL.pk);
+  document.querySelectorAll('#tbl tr.cur').forEach(t => t.classList.remove('cur')); if(l[AL.i]) l[AL.i].closest('tr').classList.add('cur'); }
+function alPick(b){ AL.view = S.view; AL.pk = b.dataset.pk; AL.i = alRows().indexOf(b); alMark(); }
+function alMove(d, rep){
+  let l = alRows(); if(!l.length) return;
+  if(AL.view !== S.view || AL.i < 0){ const on = l.findIndex(b => b.dataset.pk === PV.key); AL.i = on >= 0 ? on : d > 0 ? -1 : l.length; }  // sin escoger: sigue desde la que suena, o empieza por la primera
+  if(AL.i + d >= l.length && $('tbl').querySelector('button[onclick^="LIM.n+="]')){ LIM.n += LIM_STEP; renderTable(); l = alRows(); }
+  const i = Math.max(0, Math.min(l.length-1, AL.i + d)), b = l[i], same = AL.view === S.view && AL.pk === b.dataset.pk && AL.i === i; AL.i = i; alPick(b);
+  b.closest('tr').scrollIntoView({block:'nearest', behavior:rep || calm() ? 'auto' : 'smooth'}); if(same) return;
+  pvUnlock(); const view = S.view; clearTimeout(AL.t); AL.t = setTimeout(() => { const x = alRows()[AL.i]; if(S.view === view && x && x.dataset.pk === AL.pk && PV.key !== AL.pk) pvFrom(x); }, rep ? 260 : 110);  // si dejas la flecha hundida, suena solo donde pares
+}
 document.addEventListener('keydown', e => {
-  if(e.key!=='ArrowDown' || !VN.from || S.view!==VN.from || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || $('mbg').classList.contains('show') || $('cmenu').classList.contains('show')) return;
-  const t = e.target; if(t.isContentEditable || /^(TEXTAREA|SELECT|INPUT)$/.test(t.tagName) && !/^(checkbox|radio)$/.test(t.type)) return;
-  e.preventDefault(); e.stopImmediatePropagation(); vnBack();
+  if(!/^pl:\d+$/.test(S.view) || !keyFree(e)) return;
+  if((e.key==='ArrowDown' || e.key==='ArrowUp') && !e.shiftKey){ if(!alRows().length) return; e.preventDefault(); e.stopImmediatePropagation(); alMove(e.key==='ArrowDown' ? 1 : -1, e.repeat); return; }
+  if(keyTab(e)) return;
+  if(e.code==='Space' && !e.shiftKey){ e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) vnBack(); return; }
+  if(e.key==='Enter' && AL.view === S.view && alRows()[AL.i]){ e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat){ clearTimeout(AL.t); pvFrom(alRows()[AL.i]); } }
 }, true);
 addEventListener('resize', () => paintSec());
-document.addEventListener('keydown', e => {  // en Inicio: ← → para pasar los discos, ↑ (o Enter) para abrir, espacio para buscar
-  if(S.view!=='home' || !VN.root || !VN.root.isConnected || !VN.list.length || e.metaKey || e.ctrlKey || e.altKey || $('mbg').classList.contains('show') || $('cmenu').classList.contains('show')) return;
-  const t = e.target, own = VN.root.contains(t); if(t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || t.tagName==='INPUT' && t.type!=='range' || t.id==='pvSeek') return;
+document.addEventListener('keydown', e => {  // en Inicio: ← → pasa los discos, espacio (o Enter) abre, y escribir busca
+  if(S.view!=='home' || !VN.root || !VN.root.isConnected || !VN.list.length || !keyFree(e, true)) return;
   const go = {ArrowRight:1, ArrowLeft:-1, PageDown:5, PageUp:-5}[e.key];
   if(go){ e.preventDefault(); e.stopImmediatePropagation(); vnGo(Math.round(VN.target) + go, true); return; }
   if(e.key==='Home' || e.key==='End'){ e.preventDefault(); vnGo(e.key==='Home' ? 0 : VN.list.length-1); return; }
-  if(e.key==='ArrowUp'){ e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) vnOpen(); return; }
-  if((e.code==='Space' || e.key==='Enter') && !(t.closest && t.closest('button,a,summary') && !(own && t.closest('.vnst')))){ e.preventDefault(); e.stopImmediatePropagation(); if(e.repeat) return;
-    if(e.key==='Enter') vnOpen(); else { const q = $('vnQ'); q.focus(); q.select(); } }
+  if(e.code==='Space' || e.key==='Enter'){ if(keyTab(e)) return; e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) vnOpen(); return; }
+  if(e.key==='Dead' || [...e.key].length===1){ const q = $('vnQ'); q.value = ''; VN.q = ''; q.focus(); }  // la letra cae ya dentro del buscador
 }, true);
 // ---------- playlists nuevas en Spotify ----------
 window.onSpotifyNew = async items => {
@@ -1638,14 +1662,15 @@ function pvBtn(r){
   return `<button class="pv${PV.key===pvKey(r)?' on':''}" data-pk="${esc(pvKey(r))}" data-src="${esc(r.source||'')}" data-a="${esc((r.artists||[])[0]||'')}" data-t="${esc(r.name||'')}" data-i="${esc(r.isrc||'')}"
     title="${r.source?'Escuchar tu archivo':'Escuchar 30 s de Deezer (no tienes el archivo)'}" onclick="event.stopPropagation(); pvFrom(this)">${PV.key===pvKey(r)&&!$('pvAudio').paused?IC.pause:IC.play}</button>`;
 }
-function pvFrom(el){ pvPlay({source: el.dataset.src, artists: [el.dataset.a], name: el.dataset.t, isrc: el.dataset.i, id: el.dataset.pk.split('|').pop()}); }
+function pvFrom(el){ if(/^pl:/.test(S.view) && el.closest('#tbl')) alPick(el); pvPlay({source: el.dataset.src, artists: [el.dataset.a], name: el.dataset.t, isrc: el.dataset.i, id: el.dataset.pk.split('|').pop()}); }
+function pvUnlock(){ const au = $('pvAudio'); if(!PV.unlocked){ PV.unlocked = true; try{ au.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=='; au.play().catch(()=>{}); }catch(e){} } }  // macOS: el sonido se habilita con este clic o esta tecla
 async function pvPlay(r){
   const au = $('pvAudio'), k = pvKey(r);
   if(PV.key === k && au.src){ pvToggle(); return; }
   // comparar dos versiones: al pasar de una a la otra sigue en el mismo segundo
   const at = /^nc\d/.test(r.id||'') && PV.key && PV.key.split('|').pop() === r.id && au.duration ? au.currentTime : null;
   PV.key = k; pvMark();
-  if(!PV.unlocked){ PV.unlocked = true; try{ au.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=='; au.play().catch(()=>{}); }catch(e){} }  // macOS: el sonido se habilita con este clic
+  pvUnlock();
   $('pvName').textContent = ((r.artists||[]).filter(Boolean).join(', ') ? r.artists.filter(Boolean).join(', ') + ' – ' : '') + r.name;
   $('pvInfo').textContent = 'Cargando…'; $('pvBar').classList.add('on'); document.body.classList.add('pv-on'); $('pvPlay').innerHTML = IC.load;
   const x = await api().preview(r.source || null, (r.artists||[])[0] || '', r.name || '', r.isrc || '');
@@ -1659,7 +1684,7 @@ async function pvPlay(r){
   au.onerror = () => { if(PV.key === k){ $('pvInfo').textContent = 'No se pudo reproducir este archivo aquí (formato no compatible con la vista previa).'; $('pvPlay').innerHTML = IC.play; } };
   try{ await au.play(); }catch(e){ $('pvPlay').innerHTML = IC.play; $('pvInfo').innerHTML += ' · <b>dale ▶ para escuchar</b>'; }
 }
-function pvToggle(){ const au = $('pvAudio'); if(!au.src) return; au.paused ? au.play() : au.pause(); }
+function pvToggle(){ const au = $('pvAudio'); if(!au.src) return; au.paused ? au.play().catch(()=>{}) : au.pause(); }
 function pvJump(d){ const au = $('pvAudio'); if(au.duration) au.currentTime = Math.max(0, Math.min(au.duration - 1, au.currentTime + d)); }
 function pvPct(f){ const au = $('pvAudio'); if(au.duration) au.currentTime = au.duration * f; }
 function pvSeekTo(v){ const au = $('pvAudio'); if(au.duration) au.currentTime = au.duration * v / 1000; }
@@ -1681,7 +1706,7 @@ const pvFmt = t => isFinite(t) ? `${Math.floor(t/60)}:${String(Math.floor(t%60))
   au.addEventListener('timeupdate', () => { if(au.duration){ $('pvSeek').value = Math.round(au.currentTime / au.duration * 1000); $('pvTime').textContent = `${pvFmt(au.currentTime)} / ${pvFmt(au.duration)}`; } });
 })();
 document.addEventListener('keydown', e => {  // barra espaciadora: pausa / sigue (si no estás escribiendo)
-  if(e.code !== 'Space' || !PV.key || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName||'')) || e.target.isContentEditable) return;
+  if(e.code !== 'Space' || !PV.key || keyTab(e) || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName||'')) || e.target.isContentEditable) return;
   e.preventDefault(); pvToggle();
 });
 
@@ -3158,7 +3183,7 @@ function renderMainCore(){
     if(pl.pending){ m.innerHTML = `<div class="empty"><h3>${pl.liked?'♥ ':''}${esc(pl.name)}</h3>
       <p>Esta playlist todavía no se ha analizado${pl.total!=null?` (${pl.total} canci${pl.total===1?'ón':'ones'} en Spotify)`:''}.</p>
       <button class="primary" onclick="analyzePlaylist(${jsq(pl.id)})">${I.refresh} Analizar esta playlist</button></div>`; return; }
-    head = `<div class="plh"><div class="plcov" id="plCov"><span class="vinyl"></span>${cvTag(pl)}</div><div class="pt"><h2>${pl.liked?'♥ ':''}${esc(pl.name)}</h2><span class="sub path" onclick="reveal(${jsq(pl.folder)})" title="Abrir la carpeta">${I.folder} ${esc(short(pl.folder))}</span></div></div>`; }
+    head = `<div class="plh"><div class="plcov" id="plCov"><span class="vinyl"></span>${cvTag(pl)}</div><div class="pt"><h2>${pl.liked?'♥ ':''}${esc(pl.name)}</h2><span class="sub path" onclick="reveal(${jsq(pl.folder)})" title="Abrir la carpeta">${I.folder} ${esc(short(pl.folder))}</span><span class="art plk">↑ ↓ para escuchar canción por canción, Enter para pausar, espacio para volver a los vinilos</span></div></div>`; }
   let plBtn = '';
   if(S.view.startsWith('pl:')){
     const i = +S.view.split(':')[1];
@@ -3327,7 +3352,7 @@ function renderTable(){
       + `<div class="art" style="margin-top:8px">Clic derecho en una canción: moverla a otra carpeta, fijarla, mostrarla en ${S.win?'el Explorador':'Finder'}… · Marca varias con <b>Seleccionar</b>, con ${S.win?'Ctrl':'⌘'} + clic o, seguidas, con ⇧ + clic · Clic en el título de una columna para ordenar por ella.</div>`
       + `<div class="art" style="margin-top:8px">Key y energía salen de las etiquetas que deja Mixed In Key (Camelot). <sup>*</sup> = key de otro programa. Escribe <b>8A</b> en el buscador para ver solo esa key.</div>`;
   }
-  t.innerHTML = html; selBar();
+  t.innerHTML = html; selBar(); alMark();
 }
 
 function foreignView(){
