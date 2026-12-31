@@ -66,6 +66,8 @@ print("lista m3u8 ok")
 
 
 class FakeSp:
+    def me(self): return {'id': 'yo'}
+    def get(self, path, params=None): return {'owner': {'id': 'yo'}, 'snapshot_id': next((x.get('analyzed_snapshot') for x in o._load_sp()['playlists'] if path.endswith(x['id'])), None)}
     def __init__(self):
         self.calls = []
 

@@ -43,7 +43,7 @@ El script copia la app a tu carpeta de datos y crea un entorno de Python propio 
 
 ## Actualizaciones automáticas
 - Cada vez que abres BrainOrder revisa si hay una versión nueva en este repositorio (`version.json`). Si la hay, la descarga en segundo plano y te ofrece **Reiniciar ahora**; si dices "Después", se instala sola la próxima vez que la abras.
-- Para revisar en cualquier momento: **Ajustes → 🔄 Buscar actualizaciones**. Te dice si ya tienes la última o te ofrece reiniciar con la nueva.
+- Para revisar en cualquier momento: **Configuración → General → Buscar actualizaciones**. Te dice si ya tienes la última o te ofrece reiniciar con la nueva.
 - Si Python cambia en tu computador (por ejemplo después de `brew upgrade`), el lanzador rehace el entorno solo al abrir la app (solo en la instalación con script: la del instalador trae su propio Python).
 - Si una versión nueva no llegara a arrancar, BrainOrder vuelve sola a la anterior y no reintenta esa versión.
 - Si una versión nueva necesita componentes nuevos, se instalan solos al abrirla (con el instalador quedan en `componentes/` de la carpeta de datos). Si instalas un `.dmg`/`.exe` más nuevo que tu versión, su código reemplaza al anterior; si es más viejo, se sigue usando el actualizado.
@@ -56,7 +56,7 @@ Para publicar una versión nueva: cambia `version` y `build` en `version.json` �
 ## Conectar Spotify (una vez)
 1. Entra a <https://developer.spotify.com/dashboard> con tu cuenta (Spotify exige que el dueño de la app sea **Premium**).
 2. **Create app** → API: **Web API** → Redirect URI: `http://127.0.0.1:8888/callback` (exacto).
-3. Copia el **Client ID** (no hace falta el Client Secret) y pégalo en BrainOrder → **Ajustes**.
+3. Copia el **Client ID** (no hace falta el Client Secret) y pégalo en BrainOrder → **Configuración → Conexiones** (Spotify → App de Spotify).
 4. **Conectar Spotify** y autoriza en el navegador.
 
 ## Uso
@@ -70,7 +70,7 @@ La barra de la izquierda tiene siete secciones; dentro de cada una, sus pantalla
 | **Rekordbox** | Cambios · Perdidas · Grillas dudosas · BPM por corregir |
 | **USB para tocar** | Tus playlists en una memoria |
 | **Actividad** | Notificaciones · Historial |
-| **Configuración** | Conexiones · Reglas · Ajustes |
+| **Configuración** | General (carpetas, links, actualizaciones) · Conexiones (Spotify, Deezer, programas de DJ) · Reglas |
 
 Debajo están siempre tus playlists. Con **⌘K** (Ctrl K en Windows) vas a cualquier playlist, sección o acción escribiendo su nombre. En cada playlist, lo que se usa de vez en cuando está en **Más**.
 
@@ -86,7 +86,7 @@ Debajo están siempre tus playlists. Con **⌘K** (Ctrl K en Windows) vas a cual
 | **Por descargar → Más → Exportar a Excel** | Todas las canciones que faltan, con links de Spotify y Deezer. |
 | **Unificar repetidos** | Revisa (sin mover nada) y luego unifica carpetas y canciones repetidas. |
 
-Carpetas por defecto en instalaciones nuevas (se cambian en el asistente o en Ajustes):
+Carpetas por defecto en instalaciones nuevas (se cambian en el asistente o en Configuración → General):
 - Música por playlist: `Música/Playlists BrainOrder/<playlist>`
 - Descargas por organizar: `Música/Descargas BrainOrder`
 
@@ -160,6 +160,10 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.66.0 (arrastrar, ordenar y Configuración en un solo lugar):** ya no hay ventana de Ajustes: las carpetas, los links y las actualizaciones están en Configuración → General, y lo de Spotify en Conexiones, cada cosa una sola vez. Arrastra una playlist a otra carpeta en la lista de la izquierda (o varias marcadas desde Grupos); mientras arrastras se ven solo tus carpetas y «Carpeta nueva…». Con grupos como carpetas, unos segundos después se mudan su música, Rekordbox (cerrado; si está abierto, al cerrarlo) y tus otros programas. Se deshace desde el aviso; Esc cancela. Todas las tablas con títulos se ordenan tocando el título: una vez, al revés y como venía. Corregido: después de Organizar con el orden de Rekordbox, quitar una repetida decía «cambió en Spotify: vuelve a analizarla»; ahora, si de verdad cambió, se vuelve a leer sola y lo que agregaste en Spotify no se pierde.
+
+**2.66.0 (importante, orden en Spotify):** en versiones anteriores, al Organizar con el orden de Rekordbox, una playlist de Spotify de más de 100 canciones podía quedar recortada (en 100, 200, 300…) si Spotify rechazaba una tanda. Ahora se comprueba todo antes de tocar nada y, si algo se corta, se completa sola antes de volver a leerla. Las colaborativas de otra persona ya no se reordenan (Spotify respondía 502).
+
 **2.65.0 (playlists nuevas de Spotify y pantalla nueva):** aviso cuando creas una playlist en Spotify, con lo que falta por descargar. La interfaz se rehízo: Inicio, siete secciones con pestañas, buscador general (⌘K / Ctrl K), cinco tamaños de texto, íconos de un solo trazo y el verde solo para la acción principal.
 
 **2.64.0 (ajustes del equipo en la USB):** «USB para tocar» copia lo que elegiste en Rekordbox → Preferencias → DJ System: reproductores (`MYSETTING.DAT`, `MYSETTING2.DAT`), mezcladoras (`DJMMYSETTING.DAT`), la memoria (`DEVSETTING.DAT`), tu perfil y tu imagen para los platos (`rekordbox_customimage.jpeg`, en la raíz). El equipo no los aplica solo: hay que darle My Settings → LOAD, y cada modelo usa los que tiene. Los que guardó un equipo en la USB no se pisan sin preguntar. Tu imagen también puede ir como carátula (en las canciones sin carátula o en todas), solo en la USB. El mapeo MIDI y las preferencias de un controlador conectado al computador no van en una USB: viven en Rekordbox.
@@ -215,7 +219,7 @@ Cuando creas una playlist en Spotify, BrainOrder la encuentra sola, lee sus canc
 
 ## Playlists nuevas (carpetas y programas de DJ)
 BrainOrder te pregunta si quieres importar como playlist:
-- **Una carpeta nueva** que creas en tu carpeta de playlists o en cualquiera de tus carpetas de música (Ajustes), aunque esté vacía. Espera a que termines de copiar.
+- **Una carpeta nueva** que creas en tu carpeta de playlists o en cualquiera de tus carpetas de música (Configuración → General), aunque esté vacía. Espera a que termines de copiar.
 - **Una playlist nueva** que creas en Rekordbox, Engine DJ o Serato (al momento) o en Traktor (cuando lo cierras, que es cuando Traktor guarda), en cuanto tiene canciones.
 
 **Antes de preguntarte, revisa qué es nuevo de verdad** (en playlists de Rekordbox y tus otros programas): canción por canción mira si el archivo ya es de una de tus playlists de BrainOrder, si es una **copia exacta** de uno que ya tienes o si es **la misma canción** (artista + título + versión + duración). Solo te pregunta cuando hay **música nueva**, y te dice cuántas son nuevas y cuántas ya tienes. Lo que ya tienes **no se copia otra vez**: la playlist usa tu archivo de siempre (y la copia no se borra ni se mueve; si quieres limpiarla, usa *Duplicados*). Si ya existe una playlist de BrainOrder con **el mismo nombre** (aunque cambien tildes, emojis o mayúsculas), **no se crea otra**: el botón dice **Sumar lo nuevo** y solo agrega las canciones nuevas a esa playlist (también en Spotify si es de Spotify).

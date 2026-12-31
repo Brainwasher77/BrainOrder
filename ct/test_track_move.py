@@ -152,6 +152,8 @@ class SPr:
     sent = None
     def replace_items(self, pid, uris):
         SPr.sent = uris; return "y"
+    def get(self, path, params=None):
+        return {"snapshot_id": "x"}
 o._spotify_ready = lambda: SPr()
 r = o.playlist_tracks_move('pa', [2], None)
 # 2.57.6: se pide como trabajo «replace» (si Spotify falla o está en pausa, queda pendiente)
@@ -159,6 +161,30 @@ assert [j["kind"] for j in o.jobs] == ["replace"], o.jobs
 assert o.jobs[0]["uris"] == ['spotify:track:' + SP('a'), 'spotify:track:' + SP('b')], o.jobs
 assert not o.got.get('ops') and [t["id"] for t in CACHE["playlists"][0]["tracks"]] == [SP('a'), SP('b')]
 print('mismo id dos veces: lista reescrita', o.jobs[0]["uris"])
+
+# 11b) 2.66.0: Organizar puso en Spotify el orden de Rekordbox y el análisis quedó con el orden de antes: ya no dice
+# «cambió en Spotify»; sale UNA copia y las demás se quedan
+CACHE["playlists"][0]["tracks"] = [{"id": SP('b')}, {"id": SP('a')}, {"id": SP('a')}]
+o.jobs.clear()
+o.playlist_tracks_move('pa', [2], None)
+assert o.jobs[0]["uris"] == ['spotify:track:' + SP('b'), 'spotify:track:' + SP('a')], o.jobs
+# 11c) de verdad cambió allá (agregaste «c»): se vuelve a leer sola y lo nuevo no se pierde al reescribir
+CACHE["playlists"][0]["tracks"] = [{"id": SP('a')}, {"id": SP('b')}, {"id": SP('a')}]
+SPr.get = lambda self, path, params=None: {"snapshot_id": "z"}
+SPr.playlist_tracks = lambda self, pid: [{"id": SP('c')}, {"id": SP('a')}, {"id": SP('b')}, {"id": SP('a')}]
+o._with_pending = lambda pid, t: t
+o.jobs.clear()
+o.playlist_tracks_move('pa', [2], None)
+assert o.jobs[0]["uris"] == ['spotify:track:' + SP(c) for c in 'cab'], o.jobs
+# 11d) la repetida ya la quitaste en Spotify: no se toca nada (nunca sale la única copia que queda)
+SPr.playlist_tracks = lambda self, pid: [{"id": SP('a')}, {"id": SP('b')}]
+SPr.get = lambda self, path, params=None: {"snapshot_id": "w"}
+for quitar in (0, 2):
+    o.jobs.clear()
+    SPr.get = lambda self, path, params=None: {"snapshot_id": f"w{quitar}"}
+    o.playlist_tracks_move('pa', [quitar], None)
+    assert not o.jobs and [t["id"] for t in CACHE["playlists"][0]["tracks"]] == [SP('a'), SP('b')], o.jobs
+print('repetida con otro orden, con canciones nuevas y ya quitada: ok')
 
 # 12) nació en Rekordbox: mover de una playlist de Rekordbox a una de Spotify cambia también la original allá
 o = setup()

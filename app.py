@@ -1738,6 +1738,8 @@ class Api:
                     import rb_cambios
                     analysis = self._build_analysis(light=True)  # con la foto nueva: el orden de Rekordbox
                     order_sp = self._order_push(None, analysis)
+                    if "ok" in (order_sp or {}).values():  # cambió el orden guardado de Spotify: el análisis también
+                        analysis = self._build_analysis(light=True)
                 except Exception as e:
                     config.log(f"orden en Spotify: {e!r}")
             with self._state:
@@ -2056,7 +2058,7 @@ class Api:
                 okset = {o[0] for o in ops}
                 for m in moves or []:
                     if m.get("src") and m["src"] not in okset and str(Path(m["src"]).parent) != m.get("dest"):
-                        why = ("esa carpeta no está dentro de tu biblioteca (Ajustes)" if m["src"] in valid_src
+                        why = ("esa carpeta no está dentro de tu biblioteca (Configuración → General)" if m["src"] in valid_src
                                else "ya no está en esta playlist; vuelve a analizarla")
                         res["skipped"].append({"file": Path(m["src"]).name, "why": why})
                 pinned = set(self._cfg.get("pinned_paths", []))
@@ -3731,16 +3733,22 @@ class Api:
 
     def _sp_reorder(self, job, sp):
         """Pone una playlist de Spotify en el orden común (el de Rekordbox). Nunca quita nada: lo que Spotify
-        tiene y el orden común no menciona queda al final, en el orden que tenía. Si la playlist tiene
-        archivos locales o episodios (no se pueden volver a poner con su dirección), no se toca."""
+        tiene y el orden común no menciona queda al final, en el orden que tenía. No se toca si es de otra
+        persona, o si tiene archivos locales, episodios o canciones que esperan para entrar (no se pueden volver a
+        poner con su dirección: en 2.65.0 y antes eso cortaba la reescritura y dejaba la playlist recortada)."""
         pid = job["pid"]
-        cur = next((x for x in self._load_sp()["playlists"] if x["id"] == pid), None)
-        if cur and cur.get("tracks") is not None and cur.get("snapshot") and cur.get("snapshot") == cur.get("analyzed_snapshot"):
-            now = [t.get("id") for t in cur["tracks"]]
-        else:
-            now = [t.get("id") for t in sp.playlist_tracks(pid)]
-        if any(not i or str(i).startswith("local:") for i in now):
-            return {"reordered": 0, "skipped": "tiene archivos locales de Spotify"}
+        head = sp.get(f"/playlists/{pid}", {"fields": "snapshot_id,owner(id)"}) or {}
+        if (head.get("owner") or {}).get("id") != sp.me().get("id"):
+            # colaborativa de otra persona: Spotify no deja reordenarla (responde 502) y el orden es de todos
+            def shared(data):
+                x = next((y for y in data["playlists"] if y["id"] == pid), None)
+                if x is not None:
+                    x["shared"] = True
+            self._update_sp(shared)
+            return {"reordered": 0, "skipped": "es de otra persona"}
+        now = [t.get("id") for t in self._sp_fresh_tracks(pid, sp)]  # la de HOY: lo que agregaste allá no se pierde
+        if any(not self._SP_ID.fullmatch(str(i or "")) for i in now):
+            return {"reordered": 0, "skipped": "tiene canciones que no son del catálogo de Spotify"}
         want = orden.merge_order(now, job.get("ids") or [])
         if want == now:
             return {"reordered": 0}
@@ -3758,6 +3766,44 @@ class Api:
                 x["snapshot"] = x["analyzed_snapshot"] = snap
         self._update_sp(put)
         return {"reordered": len(want)}
+
+    def _sp_fresh_tracks(self, pid, sp):
+        """Canciones de una playlist de Spotify como están HOY: las guardadas si allá no cambió nada (una consulta
+        mínima); si cambió, se vuelve a leer y se guarda. Así nadie tiene que analizarla a mano."""
+        cur = next((x for x in self._load_sp()["playlists"] if x["id"] == pid), None) or {}
+        snap = (sp.get(f"/playlists/{pid}", {"fields": "snapshot_id"}) or {}).get("snapshot_id")
+        if cur.get("tracks") is not None and snap and snap == cur.get("analyzed_snapshot"):
+            return list(cur["tracks"])
+        tracks = self._with_pending(pid, sp.playlist_tracks(pid))
+
+        def put(data):
+            x = next((y for y in data["playlists"] if y["id"] == pid), None)
+            if x is not None:
+                x.update(tracks=tracks, total=len(tracks), snapshot=snap, analyzed_snapshot=snap)
+        self._update_sp(put)
+        return list(tracks)
+
+    @staticmethod
+    def _drop_index(rows, drop, now):
+        """Las filas marcadas en pantalla (drop: sus «pos») -> qué posiciones salen de la lista de hoy.
+        Se buscan por canción y número de copia, no por posición: la lista pudo cambiar de orden. Nunca sale una
+        copia que en pantalla se queda: si la repetida ya no está, no se quita nada."""
+        seen, pick = {}, {}
+        for r in sorted(rows or [], key=lambda r: r.get("pos", 0)):
+            i = r.get("id")
+            k = seen[i] = seen.get(i, -1) + 1
+            if r.get("pos") in drop:
+                pick.setdefault(i, []).append(k)
+        at = {}
+        for n, t in enumerate(now):
+            at.setdefault(t.get("id"), []).append(n)
+        out = set()
+        for i, ks in pick.items():
+            have = at.get(i) or []
+            can = max(0, len(have) - (seen[i] + 1 - len(ks)))
+            order = [k for k in ks if k < len(have)] + [k for k in reversed(range(len(have))) if k not in ks]
+            out |= {have[k] for k in order[:min(can, len(ks))]}
+        return out
 
     def _sp_have(self, pid, sp, fresh=False):
         """Canciones que ya tiene una playlist de Spotify: de la caché si está al día (0 consultas); si no,
@@ -4156,7 +4202,7 @@ class Api:
             analysis = self._analysis() or []
             pl, src, entry, folder = self._pl_ctx(pid, analysis)
             if pid == "liked":
-                raise unificar.UnifyError("«Me gusta» no se puede eliminar. Si no la quieres aquí, desactívala en Ajustes.")
+                raise unificar.UnifyError("«Me gusta» no se puede eliminar. Si no la quieres aquí, desactívala en Configuración → Conexiones.")
             if src == "spotify":
                 self._spotify_ready()
             self._dj_closed()
@@ -4809,9 +4855,13 @@ class Api:
                     ctr = (cur or {}).get("tracks") or []
                     # con archivos locales de Spotify o canciones que esperan para entrar no se puede reescribir la
                     # lista entera (esas no se pueden volver a poner): la repetida se quita por su posición
-                    twin_nth = any(not self._SP_ID.fullmatch(str(t.get("id") or "")) for t in ctr)
-                    if not twin_nth and any(r["pos"] >= len(ctr) or ctr[r["pos"]].get("id") != r["id"] for r in twin):
-                        raise unificar.UnifyError(f"«{A['name']}» cambió en Spotify: vuelve a analizarla.")
+                    twin_nth = bool((cur or {}).get("shared")) or \
+                        any(not self._SP_ID.fullmatch(str(t.get("id") or "")) for t in ctr)
+                    if not twin_nth:
+                        # se va a reescribir la lista: tiene que ser la que hay HOY en Spotify (lo que agregaste allá
+                        # después del último análisis no se puede perder)
+                        ctr = self._sp_fresh_tracks(src_pid, sp)
+                        twin_nth = any(not self._SP_ID.fullmatch(str(t.get("id") or "")) for t in ctr)
             ra, rbb = self._rb_ref(src_pid, A, ea), (self._rb_ref(dst_pid, B, eb) if B else None)
             self._rb_ready(ra, rbb)
             if "liked" in (src_pid, dst_pid) and spotify_api.paused_until():
@@ -4973,12 +5023,13 @@ class Api:
                     # salen TODAS las filas elegidas (no solo las repetidas): si esto queda pendiente, al hacerse
                     # después no puede volver a poner las que el «remove» de abajo ya quitó
                     drop = {r["pos"] for r in rows}
-                    cur = next((x for x in self._load_sp()["playlists"] if x["id"] == src_pid), None) or {}
-                    left = [t for i, t in enumerate(cur.get("tracks") or []) if i not in drop]
+                    gone = self._drop_index(A.get("tracks"), drop, ctr)
+                    left = [t for i, t in enumerate(ctr) if i not in gone]
                     # «replace» se hace ya o, si Spotify está en pausa o fallando, queda pendiente (en BrainOrder
                     # ya se ve sin esas filas)
-                    res["spotify_src"] = self._spotify_do({"kind": "replace", "pid": src_pid, "name": A["name"],
-                                                           "uris": ["spotify:track:" + t["id"] for t in left]})
+                    res["spotify_src"] = {"state": "ok"} if not gone else \
+                        self._spotify_do({"kind": "replace", "pid": src_pid, "name": A["name"],
+                                          "uris": ["spotify:track:" + t["id"] for t in left]})
 
                     def put(data, left=left):
                         x = next((y for y in data["playlists"] if y["id"] == src_pid), None)
@@ -6742,6 +6793,8 @@ class Api:
             cur = sp_cache.get(pid) or {}
             now = [t.get("id") for t in cur.get("tracks") or []]
             ids = orden.wanted_ids(pl)
+            if cur.get("shared") or any(not self._SP_ID.fullmatch(str(i or "")) for i in now):
+                continue
             if not now or not ids or orden.merge_order(now, ids) == now:
                 continue
             try:

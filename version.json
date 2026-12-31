@@ -1,5 +1,5 @@
 {
-  "version": "2.65.0",
-  "build": 156,
-  "notes": "Te aviso cuando crees una playlist en Spotify: BrainOrder la lee sola y te dice cuántas canciones te faltan por descargar (en la app y con una notificación del sistema). Y la pantalla es nueva: Inicio con lo que sigue, siete secciones con pestañas en vez de veintidós, tus playlists siempre a la vista y un buscador con ⌘K / Ctrl K."
+  "version": "2.66.0",
+  "build": 157,
+  "notes": "Importante: al ordenar en Spotify, una playlist de más de 100 canciones ya no puede quedar recortada. Arrastra una playlist a otra carpeta (ADC, Moods…) en la lista de la izquierda: se acomodan sola su música y tus programas de DJ, y se puede deshacer. Ajustes ya no es una ventana aparte: todo está en Configuración, sin repetir. Ordena cualquier tabla tocando el título de la columna. Y quitar una canción repetida ya no dice por error «cambió en Spotify: vuelve a analizarla»."
 }

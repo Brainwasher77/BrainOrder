@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -215,6 +216,29 @@ def _forbidden(detail):
     return None
 
 
+_TRACK_URI = re.compile(r"spotify:track:[A-Za-z0-9]{22}")
+_RW_LOCK = threading.Lock()
+
+
+def _rewrites(change=None):
+    """Playlists que se están reescribiendo: {pid: {"uris": lista completa, "t"}} (en el disco: sobrevive a un cierre)."""
+    f = TOKEN_FILE.parent / "spotify_reescrituras.json"
+    with _RW_LOCK:
+        try:
+            d = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        if change:
+            before = json.dumps(d)
+            change(d)
+            if json.dumps(d) != before:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(d), "utf-8")
+                os.replace(tmp, f)
+        return d
+
+
 _POS_DEAD = {"v": False}  # Spotify no aceptó quitar por posición canciones normales (no se vuelve a probar)
 
 
@@ -332,7 +356,7 @@ class Spotify:
 
         if (parsed.hostname or "").lower() not in ("127.0.0.1", "localhost", "::1"):
             raise SpotifyError("La dirección de retorno (Redirect URI) tiene que ser de este computador, por ejemplo "
-                               "http://127.0.0.1:8888/callback. Corrígela en Ajustes y en tu app de Spotify.")
+                               "http://127.0.0.1:8888/callback. Corrígela en Configuración → Conexiones y en tu app de Spotify.")
         try:
             server = HTTPServer((parsed.hostname, parsed.port or 80), Handler)
         except OSError as e:
@@ -428,7 +452,7 @@ class Spotify:
     def diagnose(self, force=False):
         """Una sola consulta a Spotify para saber exactamente qué pasa. -> {state, msg, ...}"""
         if not self.client_id:
-            return {"state": "no_client", "msg": "Falta el Client ID de tu app de Spotify (Ajustes)."}
+            return {"state": "no_client", "msg": "Falta el Client ID de tu app de Spotify (Configuración → Conexiones)."}
         if not self.connected:
             return {"state": "no_login", "msg": "No has conectado tu cuenta de Spotify: toca «Conectar Spotify»."}
         until = paused_until()
@@ -533,13 +557,42 @@ class Spotify:
         return snap
 
     def replace_items(self, pid, uris):
-        """Deja la playlist con EXACTAMENTE estas canciones en este orden (para copiar el orden de Rekordbox).
-        Las primeras 100 reemplazan todo; el resto se agrega al final. -> snapshot_id nuevo."""
-        r = self.send("PUT", f"/playlists/{pid}/items", {"uris": uris[:100]})
+        """Deja la playlist con EXACTAMENTE estas canciones en este orden. -> snapshot_id nuevo.
+        Spotify solo deja reemplazar con 100: el resto se agrega después. Si algo falla en medio, la playlist queda
+        recortada; por eso (1) se comprueba TODO antes de tocar nada y (2) la lista completa queda anotada en el
+        disco hasta terminar: quien lea esa playlist la completa primero (finish_rewrite)."""
+        bad = [u for u in uris if not _TRACK_URI.fullmatch(str(u))]
+        if bad or not uris:
+            raise SpotifyError("No reescribí la playlist en Spotify: tiene canciones que no son de Spotify "
+                               f"({len(bad)}). No se cambió nada.")
+        if len(uris) > 100:
+            _rewrites(lambda d: d.__setitem__(pid, {"uris": list(uris), "t": time.time()}))
+        try:
+            r = self.send("PUT", f"/playlists/{pid}/items", {"uris": uris[:100]})
+        except SpotifyNetError:
+            raise  # no se sabe si alcanzó a hacerse: se queda anotada
+        except SpotifyError:
+            _rewrites(lambda d: d.pop(pid, None))  # Spotify dijo que no: la playlist está como estaba
+            raise
         snap = (r or {}).get("snapshot_id")
         if len(uris) > 100:
             snap = self.add_items(pid, uris[100:]) or snap
+        _rewrites(lambda d: d.pop(pid, None))
         return snap
+
+    def finish_rewrite(self, pid):
+        """Una reescritura que se cortó: agrega al final lo que faltó. Si la playlist ya no es el comienzo de esa
+        lista (la cambiaste en Spotify, o el reemplazo no llegó a hacerse), no se toca."""
+        want = (_rewrites().get(pid) or {}).get("uris")
+        if not want:
+            return 0
+        now = self._uris_now(pid)[1]
+        left = want[len(now):] if now and now == want[:len(now)] else []
+        if left:
+            log(f"Spotify: completo una playlist que quedó a medias ({len(now)} de {len(want)})")
+            self.add_items(pid, left)
+        _rewrites(lambda d: d.pop(pid, None))
+        return len(left)
 
     def remove_items(self, pid, uris):
         """Quita esas canciones de la playlist (todas sus apariciones). -> snapshot_id nuevo."""
@@ -747,7 +800,9 @@ class Spotify:
             if owner.get("id") == my_id or p.get("collaborative"):
                 box = p.get("items") or p.get("tracks") or {}
                 own.append({"id": p["id"], "name": p.get("name") or "Sin nombre",
-                            "snapshot": p.get("snapshot_id"), "total": box.get("total")})
+                            "snapshot": p.get("snapshot_id"), "total": box.get("total"),
+                            # colaborativa de otra persona: se puede agregar y quitar, pero no reordenar ni reescribir
+                            **({"shared": True} if owner.get("id") != my_id else {})})
             else:
                 self.foreign.append({"id": p["id"], "name": p.get("name") or "Sin nombre",
                                      "owner": owner.get("display_name") or owner.get("id", ""),
@@ -755,6 +810,7 @@ class Spotify:
         return own
 
     def playlist_tracks(self, pid, progress=None, total=None, base=0.0, span=1.0):
+        self.finish_rewrite(pid)  # si quedó a medias se completa ANTES de leerla (si no, lo que falta se perdería aquí)
         tracks = []
 
         def on_page(n, tot):

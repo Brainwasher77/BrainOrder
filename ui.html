@@ -212,7 +212,8 @@ table.trk.fixed{table-layout:fixed}
 table.trk.fixed td{overflow:hidden;text-overflow:ellipsis}
 .colrs{position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;z-index:2}
 .colrs:hover,.colrs.on{background:linear-gradient(90deg,transparent 4px,var(--edge) 4px,var(--edge) 5px,transparent 5px)}
-th.sortable:hover,th.sortable.on{color:var(--text)}
+th.sortable:hover,th.sortable.on,.tsh:hover,.tsh.on{color:var(--text)}
+.tsh{cursor:pointer;-webkit-user-select:none;user-select:none;padding:3px 0}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
 .chipf{padding:5px 12px;min-height:30px;border-radius:15px;background:transparent;border:1px solid var(--line);color:var(--mute);align-items:center}
 .chipf .mono{opacity:.8;font-size:var(--t-xs)}
@@ -342,6 +343,16 @@ details.rgg table{margin:0 0 6px}
 .cmenu .ci.dis{opacity:.45;pointer-events:none}
 .cmenu .ch{padding:6px 10px 4px;font-size:var(--t-xs);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmenu .cs{height:1px;background:var(--line);margin:4px 6px}
+
+/* arrastrar playlists a otra carpeta: mientras arrastras, la lista muestra solo las carpetas */
+body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none!important;user-select:none!important}
+#plNav a,#pgList tr[data-dp]{-webkit-user-select:none;user-select:none}
+.dz{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--r-ctl);font-size:var(--t-sm);border:1px solid transparent}
+.dz svg.i{color:var(--mute)} .dz span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .dz small{color:var(--mute);font-size:var(--t-xs)}
+.dz.here{color:var(--mute)}
+.dz.on{background:var(--panel2);border-color:var(--acid)} .dz.on svg.i{color:var(--acid)}
+.dz.new{margin-top:6px;border:1px dashed var(--edge)} .dz.new.on{border-style:solid;border-color:var(--acid)}
+#dgGhost{position:fixed;left:0;top:0;z-index:50;pointer-events:none;max-width:260px;padding:8px 13px;border-radius:var(--r-ctl);background:var(--text);color:var(--bg);font-size:var(--t-sm);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 10px 26px rgba(0,0,0,.45)}
 
 /* reproductor */
 #pvBar{position:fixed;left:calc(50% + 128px);transform:translateX(-50%);bottom:14px;z-index:19;display:none;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:0 10px 30px rgba(0,0,0,.4);width:min(760px,calc(100vw - 300px))}
@@ -476,15 +487,14 @@ const SECS = [
   {k:'rb',    t:'Rekordbox', i:'disc', v:[['rbchg','Cambios','nRb'],['rblost','Perdidas','nLost'],['rbgrid','Grillas dudosas','nGrid'],['rbbpm','BPM por corregir','nBpm']]},
   {k:'usb',   t:'USB para tocar', i:'usb', v:[['usb','USB para tocar','nUsb']]},
   {k:'act',   t:'Actividad', i:'bell', v:[['notices','Notificaciones','nNot'],['hist','Historial','nHist']]},
-  {k:'conf',  t:'Configuración', i:'gear', v:[['conn','Conexiones','nConn'],['rules','Reglas','nRules'],['#ajustes','Ajustes']]},
+  {k:'conf',  t:'Configuración', i:'gear', v:[['general','General'],['conn','Conexiones','nConn'],['rules','Reglas','nRules']]},
 ];
 const SEC_LAST = {};
 const secOf = v => SECS.find(s => s.v.some(x => x[0]===v));
 const goSec = k => { const s = SECS.find(x=>x.k===k); show(SEC_LAST[k] || s.v[0][0]); };
-const goView = v => v==='#ajustes' ? openSettings() : show(v);
 (function(){
   document.getElementById('sec').innerHTML = SECS.map(s=>`<button data-sec="${s.k}" onclick="goSec('${s.k}')">${I[s.i]}${s.t}<span class="n" hidden></span></button>`).join('');
-  document.getElementById('tabs').innerHTML = SECS.map(s=>`<div class="tabset" data-sec="${s.k}">${s.v.map(([v,t,n])=>`<a data-v="${v}" tabindex="0" onclick="goView('${v}')">${t}${n?`<span class="cnt nil" id="${n}"></span>`:''}</a>`).join('')}</div>`).join('');
+  document.getElementById('tabs').innerHTML = SECS.map(s=>`<div class="tabset" data-sec="${s.k}">${s.v.map(([v,t,n])=>`<a data-v="${v}" tabindex="0" onclick="show('${v}')">${t}${n?`<span class="cnt nil" id="${n}"></span>`:''}</a>`).join('')}</div>`).join('');
   document.getElementById('btnFind').innerHTML = I.search + `<span>Buscar o ir a…</span><kbd>${/Mac/.test(navigator.platform)?'⌘K':'Ctrl K'}</kbd>`;
   document.getElementById('plGrpBtn').innerHTML = I.tag;
   document.getElementById('tabs').addEventListener('keydown', e => { if(e.key==='Enter' && e.target.dataset.v) e.target.click(); });
@@ -510,7 +520,7 @@ function paintSec(){
 // ---------- buscador general (⌘K / Ctrl K) ----------
 const PAL = {sel:0, list:[]};
 function palItems(){
-  const go = SECS.flatMap(s => s.v.map(([v,t]) => ({i:s.i, t, d:s.v.length>1?s.t:'', f:()=>goView(v)})));
+  const go = SECS.flatMap(s => s.v.map(([v,t]) => ({i:s.i, t, d:s.v.length>1?s.t:'', f:()=>show(v)})));
   const act = [['refresh','Analizar todo',()=>analyze()],['folder','Organizar descargas',()=>orgAvail()?askOrganize():toast('No hay archivos en descargas.')],
     ['refresh','Recargar la lista de playlists',()=>loadPlaylists()],['search','Buscar playlists nuevas en Spotify',()=>spCheckNew()],
     ['tag','Grupos de playlists',()=>show('plgroups')],['chart','Exportar lo que falta a Excel',()=>exportMissing()]].map(([i,t,f])=>({i,t,d:'Acción',f}));
@@ -1342,7 +1352,7 @@ async function mikRecoverGo(){
 }
 function mikVisible(){
   const q = (MK.q||'').toLowerCase();
-  return mikRows().filter(x => (!MK.pl || x.pls.includes(MK.pl)) && (!q || (x.name+' '+x.artists.join(' ')).toLowerCase().includes(q)));
+  return tsRows('mik', mikRows().filter(x => (!MK.pl || x.pls.includes(MK.pl)) && (!q || (x.name+' '+x.artists.join(' ')).toLowerCase().includes(q))));
 }
 function mikView(){
   const all = mikRows(), rows = mikVisible();
@@ -1379,7 +1389,7 @@ function mikView(){
     <div style="margin:-2px 0 10px">${appMsg}${MK.watching?` <span class="art">· Esperando a que Mixed In Key termine ${MK.watching} canción(es)…</span>`:''}</div>
     ${MK.twins ? `<div class="box" style="display:flex;gap:12px;align-items:center;margin-bottom:10px"><span style="flex:1">${I.refresh} <b>${MK.twins}</b> ${MK.twins===1?'tiene':'tienen'} otra copia <b>ya analizada</b> con Mixed In Key, apartada en <code>_duplicados</code>. Recupérala${MK.twins===1?'':'s'} y no tienes que volver a analizar.</span><button class="primary" onclick="mikRecover()">Recuperar ${MK.twins}</button></div>` : ''}
     <div class="art" style="margin:-4px 0 10px">¿En Mixed In Key ya salen analizadas y aquí no? Mixed In Key reconoce canciones que ya tenía en su colección y no vuelve a escribir sus datos en el archivo. Hay que obligarlo a analizarlas de nuevo: en Mixed In Key quítalas de su colección y vuelve a mandarlas desde aquí. Al escribir sus datos en el archivo, salen solas de esta lista.</div>
-    ${rows.length ? `<table><tr><th></th><th>Canción</th><th>Playlists</th><th>Key / BPM</th><th>Archivo</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}: filtra por playlist o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+    ${rows.length ? `<table data-ts="mik"><tr><th></th><th>Canción</th><th>Playlists</th><th>Key / BPM</th><th>Archivo</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}: filtra por playlist o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
 }
 function mikSum(){
   const n = MK.sel.size, el = $('mkSel'), b = $('mkGo'), h = $('mkHide');
@@ -1563,6 +1573,7 @@ function cmpView(){
   if(q) rows = rows.filter(([x,y]) => { const r = x||y; return cmpNorm(r.name+' '+(r.artists||[]).join(' ')).includes(q); });
   const merge = (plCanMergeInto(B) && A.id!==B.id && !A.liked ? `<button onclick="plMerge(${S.analysis.indexOf(A)}, 'all', '${S.analysis.indexOf(B)}')">${I.merge} Fusionar «${esc(A.name)}» dentro de «${esc(B.name)}»…</button>` : '')
     + (A.id!==B.id && (plCanTrim(A) || plCanTrim(B)) && mgCommon(A, B) ? ` <button onclick="plMerge(${S.analysis.indexOf(A)}, 'common', '${S.analysis.indexOf(B)}')" title="Las canciones en común se quedan solo en una de las dos">${I.merge} Dejar las ${mgCommon(A, B)} comunes en una sola…</button>` : '');
+  rows = tsRows('cmp', rows);
   const tb = rows.slice(0, 600).map(([x,y]) => { const r = x||y, h = x&&x.source ? x : y&&y.source ? y : r;
     return `<tr><td class="mono" style="color:var(--mute)">${x?x.pos+1:'—'}</td><td class="mono" style="color:var(--mute)">${y?y.pos+1:'—'}</td>
       <td><div style="display:flex;align-items:flex-start">${pvBtn(h)}<div><div>${esc(r.name)}</div><div class="art">${esc((r.artists||[]).join(', '))}</div></div></div></td>
@@ -1571,7 +1582,7 @@ function cmpView(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">${tabs}
       <input placeholder="Buscar…" value="${esc(CMP.q)}" oninput="CMP.q=this.value; clearTimeout(CMP.t); CMP.t=setTimeout(()=>{renderMain(); const i=document.querySelector('#main input[placeholder=\\'Buscar…\\']'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},200)" style="flex:1;min-width:140px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit">
       <button class="ghost" onclick="cmpCopy()" title="Copiar «Artista - Título» de esta lista">${I.copy} Copiar</button> ${merge}</div>
-    ${rows.length ? `<table><tr><th title="Posición en «${esc(A.name)}»">A</th><th title="Posición en «${esc(B.name)}»">B</th><th>Canción</th><th>Estado</th><th>Key / BPM</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}.</div>`:''}`
+    ${rows.length ? `<table data-ts="cmp"><tr><th title="Posición en «${esc(A.name)}»">A</th><th title="Posición en «${esc(B.name)}»">B</th><th>Canción</th><th>Estado</th><th>Key / BPM</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}.</div>`:''}`
       : `<div class="empty"><h3>Nada aquí</h3></div>`}`;
 }
 async function plStatsHide(pid, hide){
@@ -1611,7 +1622,7 @@ function plMenu(pl, i){
   it.push(statHidden(pl) ? [I.eye+' Volver a contarla en mis estadísticas', () => plStatsHide(pl.id, false)]
                          : [I.eyeoff+' Ocultar de mis estadísticas', () => plStatsHide(pl.id, true), false, 'No cuenta en tus números ni en «Por descargar»; se sigue organizando igual']);
   it.push('-');
-  it.push([I.trash+' Eliminar…', () => plDelete(i), !!pl.liked, pl.liked ? '«Me gusta» no se puede eliminar (desactívala en Ajustes)' : 'Eliminarla en BrainOrder, tus programas de DJ y su plataforma']);
+  it.push([I.trash+' Eliminar…', () => plDelete(i), !!pl.liked, pl.liked ? '«Me gusta» no se puede eliminar (desactívala en Conexiones)' : 'Eliminarla en BrainOrder, tus programas de DJ y su plataforma']);
   return it;
 }
 function plWhere(pl, verb){
@@ -2150,7 +2161,7 @@ function plNavRow([pl,i]){
       <span class="name" style="color:var(--mute)">${pl.liked?'♥ ':''}${esc(pl.name)}</span><span class="cnt mono">${pl.total ?? '—'}</span></div>
       <div class="bar" style="opacity:.4"></div></a>`;
     const c = plStats(pl), n = c.total || 1, oc = orgCount(pl.id);
-    return `<a data-v="pl:${i}" onclick="show('pl:${i}')" ${statHidden(pl)?'title="Fuera de tus estadísticas (clic derecho para volver a contarla)" style="opacity:.6"':''}><div class="row"><span class="name">${statHidden(pl)?I.eyeoff+' ':''}${pl.liked?'♥ ':''}${esc(pl.name)}</span>
+    return `<a data-v="pl:${i}" onclick="show('pl:${i}')" ${statHidden(pl)?'title="Fuera de tus estadísticas (clic derecho para volver a contarla)" style="opacity:.6"':'title="Arrástrala para pasarla a otra carpeta"'}><div class="row"><span class="name">${statHidden(pl)?I.eyeoff+' ':''}${pl.liked?'♥ ':''}${esc(pl.name)}</span>
       <span class="cnt mono">${SRC_TAG[pl.source]?`<span class="art" title="${pl.source==='deezer'?'Deezer':'Archivo exportado'}">${SRC_TAG[pl.source]} </span>`:''}${changed(pl)?'<span title="Cambió en Spotify desde que la analizaste" style="color:var(--org)">● </span>':''}${oc?`<span title="Descargas listas para organizar" style="color:var(--org)">${I.download}${oc} </span>`:''}${(()=>{ const e = rpInfo(pl).extra; return e ? `<span title="${e} canción(es) repetida(s) en esta playlist" style="color:var(--org)">${I.copy}${e} </span>` : ''; })()}${c.here+c.other}/${c.total}</span></div>
       <div class="bar"><i style="width:${c.here/n*100}%;background:var(--ok)"></i><i style="width:${c.other/n*100}%;background:var(--info)"></i><i style="width:${c.inbox/n*100}%;background:var(--org)"></i><i style="width:${c.missing/n*100}%;background:var(--miss)"></i></div></a>`;
 }
@@ -2177,6 +2188,7 @@ function plBuckets(items, get = it => it[0]){
 const grpClosed = () => new Set(PREF.grp_closed || []);
 function grpToggle(g){ const c = grpClosed(); c.has(g) ? c.delete(g) : c.add(g); savePref('grp_closed', [...c]); paintPlNav(); }
 function paintPlNav(){
+  if(DG.on){ DG.dirty = true; return; }  // estás arrastrando: se pinta al soltar
   const a = S.analysis||[], q = (GRP.q||'').trim();
   const items = plOrder(a).filter(([pl]) => plMatch(pl, q)), closed = grpClosed();
   let h;
@@ -2237,6 +2249,68 @@ function grpModeTxt(){
     ? `${I.folder} Tus grupos son <b>carpetas</b>: la playlist pasa a la subcarpeta del grupo dentro de «${f}» en Rekordbox y su música a <code>${root}/&lt;grupo&gt;/&lt;playlist&gt;</code>. Con «/» haces una carpeta dentro de otra (ej. <i>Crossover / MGNO</i>). Las que no tienen grupo van a la carpeta <b>«${esc(S.groupsDefault||'Organizar')}»</b>. Igual en Traktor, Serato, Engine DJ y las listas M3U. Rekordbox tiene que estar cerrado; si está abierto, se hace solo al cerrarlo. Spotify no cambia (su API no deja manejar carpetas).`
     : `Los grupos solo ordenan tus playlists aquí en BrainOrder (la lista de la izquierda y al elegir una para fusionar o comparar). No cambian carpetas, Spotify ni tus programas de DJ.`;
 }
+// ---------- arrastrar una playlist a otra carpeta (2.66.0) ----------
+// Desde la lista de la izquierda o desde «Grupos» (ahí, si hay varias marcadas, van todas). Se usa el puntero y no el
+// arrastre del navegador: la lista se puede volver a pintar en cualquier momento y se perdería a mitad de camino.
+const DG = {on:false, ids:null, x:0, y:0, over:null, dirty:false, timer:0};
+function dgDown(e){
+  if(e.button !== 0 || DG.on || e.target.closest('input,button,select,.gtag')) return;
+  const el = e.target.closest('#plNav a[data-v], #pgList tr[data-dp]'); if(!el) return;
+  const pl = (S.analysis||[])[+(el.dataset.dp ?? el.dataset.v.split(':')[1])]; if(!pl) return;
+  DG.ids = el.dataset.dp && GRP.sel.has(pl.id) ? [...GRP.sel] : [pl.id]; DG.name = pl.name; DG.x = e.clientX; DG.y = e.clientY;
+}
+function dgMove(e){
+  if(!DG.ids) return;
+  if(!DG.on){ if(!(e.buttons & 1)){ DG.ids = null; return; } if(Math.hypot(e.clientX-DG.x, e.clientY-DG.y) < 6) return; dgStart(); }
+  e.preventDefault(); DG.x = e.clientX; DG.y = e.clientY;
+  $('dgGhost').style.transform = `translate(${Math.min(e.clientX+12, innerWidth-270)}px,${e.clientY+10}px)`;
+  dgOver();
+}
+function dgOver(){
+  const el = document.elementFromPoint(DG.x, DG.y), z = el && el.closest('#plNav .dz:not(.here)');
+  if(z !== DG.over){ if(DG.over) DG.over.classList.remove('on'); DG.over = z || null; if(z) z.classList.add('on'); }
+}
+function dgStart(){
+  const n = $('plNav'), home = S.groupsFolders===true && S.groupsDefault || '', gs = plGroupList().filter(g => g !== home);
+  const at = new Set(DG.ids.map(id => plGroup((S.analysis||[]).find(p => p.id===id)))), cur = at.size===1 ? [...at][0] : null;
+  cmenuClose(); DG.on = true; DG.top = n.scrollTop; document.body.classList.add('dragging'); getSelection().removeAllRanges();
+  const z = (g, t, c) => { const here = cur !== null && (cur === t || (!g && (cur === '' || cur === home))); return `<div class="dz${here?' here':''}" data-g="${esc(g)}">${I.folder}<span>${esc(t)}</span><small>${here?'está aquí':c}</small></div>`; };
+  n.innerHTML = gs.map(g => z(g, g, plGroupCount(g))).join('') + z('', home || 'Sin grupo', plGroupCount(home)) + `<div class="dz new" data-new="1">${I.plus}<span>Carpeta nueva…</span></div>`;
+  n.scrollTop = 0;
+  const gh = document.createElement('div'); gh.id = 'dgGhost'; gh.textContent = DG.ids.length > 1 ? `${DG.ids.length} playlists` : DG.name; document.body.append(gh);
+  DG.timer = setInterval(() => { const r = n.getBoundingClientRect(); if(DG.x < r.left || DG.x > r.right) return;  // muchas carpetas: se desplaza en los bordes
+    const d = DG.y > r.bottom-36 ? 9 : DG.y < r.top+36 ? -9 : 0; if(d){ n.scrollTop += d; dgOver(); } }, 24);
+}
+function dgEnd(drop){
+  const was = DG.on, z = DG.over, ids = DG.ids; DG.ids = null; if(!was) return;
+  DG.on = false; DG.over = null; clearInterval(DG.timer); document.body.classList.remove('dragging'); const gh = $('dgGhost'); if(gh) gh.remove();
+  paintPlNav(); $('plNav').scrollTop = DG.top; DG.dirty = false;
+  const eat = e => { e.stopPropagation(); e.preventDefault(); }; addEventListener('click', eat, {capture:true, once:true}); setTimeout(() => removeEventListener('click', eat, true), 0);  // soltar no abre la playlist
+  if(!drop || !z) return;
+  if(z.dataset.new) plGroupPick(ids); else grpMoveTo(ids, z.dataset.g);
+}
+document.addEventListener('pointerdown', dgDown);
+document.addEventListener('pointermove', dgMove);
+document.addEventListener('pointerup', () => dgEnd(true));
+document.addEventListener('pointercancel', () => dgEnd(false));
+window.addEventListener('blur', () => dgEnd(false));
+document.addEventListener('keydown', e => { if(e.key==='Escape' && DG.on){ e.stopPropagation(); dgEnd(false); } }, true);
+let GU = null;  // lo último que se movió arrastrando, para deshacerlo: [[grupo anterior, [playlists]]]
+async function grpMoveTo(ids, g, undo){
+  const back = new Map(); ids.forEach(id => { const o = (S.plGroups||{})[id] || ''; back.set(o, [...(back.get(o)||[]), id]); });
+  const r = await api().set_pl_group(ids, g); if(!r.ok){ toast(esc(r.error||'No se pudo'), true); return; }
+  S.plGroups = r.pl_groups; GRP.sel = new Set(); if(g){ const c = grpClosed(); if(c.delete(g)) savePref('grp_closed', [...c]); }
+  paintPlNav(); if(S.view==='plgroups' || S.view==='home') renderMain();
+  const one = ids.length===1 && (S.analysis||[]).findIndex(p => p.id===ids[0]), el = one !== false && document.querySelector(`#plNav a[data-v="pl:${one}"]`);
+  if(el) el.scrollIntoView({block:'nearest'});
+  if(!undo){ GU = [...back]; const to = g || (S.groupsFolders===true && S.groupsDefault) || '';
+    toast(`${one!==false ? `<b>${esc(S.analysis[one].name)}</b> pasó` : `<b>${ids.length}</b> playlists pasaron`} a ${to?`<b>${esc(to)}</b>`:'«Sin grupo»'}.${r.folders && r.moved ? ' Su música y tus programas de DJ se acomodan enseguida.' : ''} <a class="lnk" onclick="grpMoveUndo()">Deshacer</a>`, false, 'grpmove'); }
+  if(r.folders && r.moved) grpApplySoon();
+}
+async function grpMoveUndo(){ const u = GU; GU = null; if(!u) return; ntCloseKey('grpmove'); for(const [g, ids] of u) await grpMoveTo(ids, g, true); toast('Deshecho: cada playlist volvió a su carpeta.'); }
+// varias seguidas: se acomodan juntas unos segundos después de la última (y no mientras otra vuelta corre)
+let grpT = 0;
+function grpApplySoon(){ clearTimeout(grpT); grpT = setTimeout(() => running('groups_apply') || DG.on ? grpApplySoon() : groupsApply(), 4000); }
 async function groupsApply(ok){
   const r = await api().groups_apply(!!ok); if(!r.ok){ taskErr(r); return; }
   if(r.analysis) setAnalysis(r.analysis); if(r.pl_groups){ S.plGroups = r.pl_groups; paintPlNav(); }
@@ -2359,7 +2433,7 @@ function plGroupsView(){
   if(!S.analysis) return '<div class="empty"><p>Cargando tus playlists…</p></div>';
   const gl = plGroupList(), none = S.analysis.filter(p=>!plGroup(p)).length;
   return `<div class="rules"><h2 style="margin-top:0">Grupos de playlists</h2>
-    <p class="hint" style="margin-top:-6px">Ponle un grupo a cada playlist (género, evento, lo que te sirva) y en la lista de la izquierda quedan juntas, con un buscador arriba. Al fusionar o comparar también puedes escribir para encontrarla.</p>
+    <p class="hint" style="margin-top:-6px">Ponle un grupo a cada playlist (género, evento, lo que te sirva) y en la lista de la izquierda quedan juntas, con un buscador arriba. También puedes <b>arrastrar</b> una playlist (o varias marcadas) a otra carpeta de esa lista. Al fusionar o comparar también puedes escribir para encontrarla.</p>
     <div class="box" style="margin:0 0 12px;border-color:${S.groupsFolders===true?'var(--ok)':'var(--line)'}">
       <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" ${S.groupsFolders===true?'checked':''} onchange="this.checked ? groupsAsk() : groupsPick(false)" style="margin-top:3px">
       <span><b>${I.folder} Mis grupos son carpetas (en Rekordbox y en mi disco)</b><br><span class="art">${grpModeTxt()}</span></span></label>
@@ -2385,7 +2459,7 @@ function pgPaintBar(){ const b = $('pgBar'); if(!b) return; const n = GRP.sel.si
     <button onclick="GRP.pick=[...GRP.sel]; grpSetGo('')">Quitar de su grupo</button></div>` : ''; }
 function pgPaint(){
   const L = $('pgList'); if(!L) return; const vis = pgVisible();
-  L.innerHTML = vis.length ? `<table><tr><th style="width:34px"></th><th>Playlist</th><th style="text-align:right">Canciones</th><th>Grupo</th></tr>${vis.map(([p,i]) => `<tr>
+  L.innerHTML = vis.length ? `<table><tr><th style="width:34px"></th><th>Playlist</th><th style="text-align:right">Canciones</th><th>Grupo</th></tr>${vis.map(([p,i]) => `<tr data-dp="${i}">
       <td><input type="checkbox" ${GRP.sel.has(p.id)?'checked':''} onchange="pgTick(${jsq(p.id)}, this.checked)"></td>
       <td><a class="lnk" onclick="show('pl:${i}')">${p.liked?'♥ ':''}${esc(p.name)}</a>${SRC_TAG[p.source]?` <span class="art">${SRC_TAG[p.source]}</span>`:''}</td>
       <td class="mono" style="text-align:right">${p.tracks.length || p.total || 0}</td>
@@ -2468,6 +2542,7 @@ function renderMainCore(){
   if(S.view==='gather'){ m.innerHTML = gatherView(); return; }
   if(S.view==='notices'){ m.innerHTML = noticesView(); ntList(); return; }
   if(S.view==='rules'){ m.innerHTML = rulesView(); return; }
+  if(S.view==='general'){ m.innerHTML = generalView(); return; }
   if(S.view==='conn'){ m.innerHTML = connView(); return; }
   if(S.view==='usb'){ m.innerHTML = usbView(); return; }
   if(S.view==='hist'){ m.innerHTML = histView(); return; }
@@ -2484,10 +2559,10 @@ function renderMainCore(){
   if(S.view==='cmp' && S.analysis){ m.innerHTML = cmpView(); return; }
   if(!anySource() && !S.analysis){
     m.innerHTML = `<div class="empty"><h3>¿De dónde vienen tus playlists?</h3>
-      <p><b>Spotify</b>: pon el Client ID de tu app de desarrollador en Ajustes y toca Conectar Spotify.<br>
-      <b>Deezer, SoundCloud, Tidal, Apple Music…</b>: actívalos en Conexiones.</p>
+      <p><b>Spotify</b>: pon el Client ID de tu app de desarrollador y toca Conectar Spotify.<br>
+      <b>Deezer, SoundCloud, Tidal, Apple Music…</b>: actívalos ahí mismo.</p>
       <div style="display:flex;gap:10px;justify-content:center"><button class="primary" onclick="show('conn')">Abrir Conexiones</button>
-      <button onclick="openSettings()">Ajustes de Spotify</button></div></div>`; return;
+      </div></div>`; return;
   }
   if(!S.analysis){
     m.innerHTML = `<div class="empty"><h3>Todo listo</h3><p><b>Cargar mis playlists</b> trae solo la lista (rápido) y luego analizas la que estés trabajando.<br>
@@ -2501,7 +2576,7 @@ function renderMainCore(){
   if(S.view==='stats'){ m.innerHTML = statsView(); return; }
   if(S.view.startsWith('reorg:')){ m.innerHTML = reorgView(+S.view.split(':')[1]); rgCount(); return; }
   let head = '';
-  if(S.view==='missing') head = `<h2>Por descargar</h2><span class="sub">${I.folder} = carpeta donde quedará el archivo · ♫ = otras playlists que lo usarán en Rekordbox.<br>${I.download} Reviso tus descargas en <a class="lnk" onclick="reveal(${jsq(S.settings.inbox||'')})">${esc(short(S.settings.inbox||''))}</a> (${S.inboxCount||0} por organizar). ¿Las bajaste en otra carpeta? <a class="lnk" onclick="trashScan('outside')">Buscarlas</a> o cámbiala en Ajustes.</span>`;
+  if(S.view==='missing') head = `<h2>Por descargar</h2><span class="sub">${I.folder} = carpeta donde quedará el archivo · ♫ = otras playlists que lo usarán en Rekordbox.<br>${I.download} Reviso tus descargas en <a class="lnk" onclick="reveal(${jsq(S.settings.inbox||'')})">${esc(short(S.settings.inbox||''))}</a> (${S.inboxCount||0} por organizar). ¿Las bajaste en otra carpeta? <a class="lnk" onclick="trashScan('outside')">Buscarlas</a> o <a class="lnk" onclick="show('general')">cámbiala</a>.</span>`;
   else if(S.view==='organize') head = `<h2>Por organizar</h2><span class="sub">Descargas que se mueven a su carpeta (un solo archivo por canción).</span>`;
   else { const pl = S.analysis[+S.view.split(':')[1]]; if(!pl){S.view='missing';return renderMain();}
     if(pl.pending && running('analyze:'+pl.id)){ m.innerHTML = progressCard(pl.name, 'analyze:'+pl.id); return; }
@@ -2531,6 +2606,71 @@ function renderMainCore(){
 }
 
 // Tablas largas: se pintan de a LIM filas (pintar 6.000 de golpe congelaba la ventana)
+// ---------- ordenar por cualquier columna (2.66.0) ----------
+// Toda tabla con títulos se ordena tocando el título: una vez, al revés, y como venía. Las que muestran solo las primeras
+// N filas llevan data-ts="nombre" y se ordenan COMPLETAS antes de recortar (TSK: qué dato es cada columna); las demás, en pantalla.
+const TS = {};
+const tsKB = r => [r.key||'', r.bpm ? String(Math.round(r.bpm)).padStart(3,'0') : ''].join(' ').trim();
+const TSK = {
+  missing:{1:r=>r.name, '1a':r=>r.artists.join(', '), 2:r=>r.home_name},
+  mik:{1:r=>r.name, '1a':r=>r.artists.join(', '), 2:r=>r.pls.join(', '), 3:tsKB, 4:r=>base(r.source)},
+  cmp:{0:([x])=>x?x.pos+1:null, 1:([,y])=>y?y.pos+1:null, 2:([x,y])=>(x||y).name, '2a':([x,y])=>((x||y).artists||[]).join(', '), 3:([x,y])=>(x&&x.source?x:y&&y.source?y:x||y).status, 4:([x,y])=>tsKB(x&&x.source?x:y&&y.source?y:x||y)},
+  lost:{1:r=>r.title, '1a':r=>r.artist, 2:r=>LOST_KIND[r.kind][0], 3:r=>r.pls.join(', '), 4:r=>r.copy?base(r.copy.path):''},
+  grid:{2:r=>r.title, '2a':r=>r.artist, 3:r=>+r.bpm||null, 4:r=>r.why.map(w=>(GRID_C[w.c]||[w.c])[0]).join(', ')},
+  bpm:{2:r=>r.title, '2a':r=>r.artist, 3:r=>+r.bpm||null, 4:r=>r.fw},
+  bpmo:{1:r=>r.title, '1a':r=>r.artist, 2:r=>+r.bpm||null, 3:r=>r.why.map(w=>(GRID_C[w.c]||[w.c])[0]).join(', ')},
+  np:{1:r=>r.title||base(r.path), '1a':r=>r.artist, 2:r=>r.where, 3:r=>npPlName(npChoice(r))},
+  meta:{1:r=>r.name, 2:r=>(MD.ed[r.path]||{}).artist||r.cur.artist, 3:r=>(MD.ed[r.path]||{}).genre||r.cur.genre, 4:r=>mdNewName(r)},
+};
+const tsCmp = new Intl.Collator('es', {numeric:true, sensitivity:'base'}).compare;
+function tsOrder(pairs, d){  // [[dato, fila]]: lo vacío siempre al final; si todo son números, como números
+  const nil = v => v===null || v===undefined || v==='', num = pairs.every(([v]) => nil(v) || typeof v==='number');
+  return pairs.map(([v,r],i)=>[v,r,i]).sort((a,b) => nil(a[0])!==nil(b[0]) ? (nil(a[0])?1:-1) : (nil(a[0]) ? 0 : (num ? a[0]-b[0] : tsCmp(String(a[0]), String(b[0])))*d) || a[2]-b[2]).map(x=>x[1]);
+}
+function tsRows(name, rows){ const s = TS[name], f = s && TSK[name][s.c]; return f ? tsOrder(rows.map(r=>[f(r), r]), s.d) : rows; }
+function tsCell(td, art){
+  if(!td) return ''; const a = td.querySelector('.art'), sel = td.querySelector('select'), inp = td.querySelector('input:not([type=checkbox])');
+  if(sel) return sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text : ''; if(inp) return inp.value.trim();
+  if(art) return a ? a.textContent.trim() : '';
+  let t = td.textContent; if(a && td.textContent.trim() !== a.textContent.trim()) t = t.replace(a.textContent, '');
+  t = t.replace(/\s+/g,' ').trim(); return /^[–—-]?$/.test(t) ? '' : t;
+}
+function tsApply(t){  // tabla ya pintada: mover sus filas (una fila que ocupa varias columnas va con la de arriba)
+  const s = TS[t._ts], par = t._rows[0] && t._rows[0][0].parentNode; if(!par) return;
+  let L = t._rows;
+  if(s){ const c = parseInt(s.c), v = L.map(b => tsCell(b[0].cells[c], /a$/.test(s.c))), num = v.every(x => !x || /^[+×]?-?\d/.test(x) && !/^\d+\s*[^\d\s%/.,→]*[a-z]{3}/i.test(x.replace(/^\d+ canci\S+/, '0')));
+    L = tsOrder(L.map((b,i) => [num ? (v[i] ? parseFloat(v[i].replace(/^[+×]/,'')) : null) : v[i], b]), s.d); }
+  L.forEach(b => b.forEach(r => par.appendChild(r)));
+}
+function tsClick(t, c, num){
+  const s = TS[t._ts], d = num ? -1 : 1;  // números: primero lo más alto
+  if(!s || s.c !== c) TS[t._ts] = {c, d, d0:d}; else if(s.d === s.d0) s.d = -s.d; else delete TS[t._ts];
+  if(t._ts==='meta') MD.sort = '';
+  if(t.dataset.ts) renderMain(); else { tsApply(t); tsHead(t); }
+}
+function tsHead(t){
+  const s = TS[t._ts];
+  t._th.forEach(([el, c, txt, th]) => { const on = s && s.c===c; el.textContent = txt + (on ? (s.d>0?' ▲':' ▼') : ''); el.classList.toggle('on', !!on);
+    if(on) th.setAttribute('aria-sort', s.d>0?'ascending':'descending'); else if(!s || parseInt(s.c)!==th.cellIndex) th.removeAttribute('aria-sort'); });
+}
+function tsInit(t){
+  if(t._ts || t.classList.contains('trk') || !t.rows.length || !t.rows[0].cells.length || t.rows[0].cells[0].tagName!=='TH') return;
+  const hs = [...t.rows[0].cells], body = [...t.rows].slice(1); if(!hs.some(h=>h.textContent.trim())) return;
+  t._ts = t.dataset.ts || S.view.replace(/:.*/,'') + '|' + hs.map(h=>h.textContent.trim()).join('|'); t._th = []; t._rows = [];
+  for(const r of body){ if(t._rows.length && [...r.cells].some(c=>c.colSpan>1)) t._rows[t._rows.length-1].push(r); else t._rows.push([r]); }
+  const K = t.dataset.ts ? TSK[t.dataset.ts] : null, one = body.find(r=>!r.querySelector('[colspan]'));
+  hs.forEach((h, i) => {
+    const txt = h.textContent.trim(); if(!txt || txt==='#' || (K && !K[i])) return;
+    const add = (lab, c) => { const e = document.createElement('span'); e.className = 'tsh'; e.tabIndex = 0; e.title = 'Ordenar por ' + lab.toLowerCase();
+      const go = () => { const v = one ? tsCell(one.cells[i], /a$/.test(c)) : ''; tsClick(t, c, !/a$/.test(c) && /^[+×]?\d+([.,]\d+)?\s*(%|\/|→|canci|$)/.test(v)); };
+      e.onclick = go; e.onkeydown = ev => { if(ev.key==='Enter'){ ev.preventDefault(); go(); } }; h.append(e); t._th.push([e, c, lab, h]); };
+    h.textContent = ''; add(txt, String(i));
+    if(txt==='Canción' && (K ? K[i+'a'] : one && one.cells[i] && one.cells[i].querySelector('.art'))){ h.append(' · '); add('Artista', i+'a'); }
+  });
+  tsHead(t); if(!K && TS[t._ts]) tsApply(t);
+}
+for(const id of ['main','modal']) new MutationObserver(() => $(id).querySelectorAll('table').forEach(tsInit)).observe($(id), {childList:true, subtree:true});
+
 const LIM_STEP = 400;
 let LIM = {view:null, n:LIM_STEP};
 function limRows(rows){
@@ -2547,9 +2687,9 @@ function renderTable(){
   const t = $('tbl'); if(!t) return;
   let html='';
   if(S.view==='missing'){
-    const rows = missingUnique().filter(match);
+    const rows = tsRows('missing', missingUnique().filter(match));
     if(!rows.length){ t.innerHTML = `<div class="empty"><h3>No te falta nada</h3></div>`; return; }
-    html = `<table><tr><th>#</th><th>Canción</th><th>Irían en</th><th></th></tr>` + limRows(rows).map((r,i)=>`<tr data-mid="${esc(r.id)}">
+    html = `<table data-ts="missing"><tr><th>#</th><th>Canción</th><th>Irían en</th><th></th></tr>` + limRows(rows).map((r,i)=>`<tr data-mid="${esc(r.id)}">
       <td class="mono" style="color:var(--mute)">${i+1}</td>
       <td><div style="display:flex;align-items:flex-start">${pvBtn(r)}<div><div>${esc(r.name)}</div><div class="art">${esc(r.artists.join(', '))}</div></div></div></td>
       <td><span class="chip" onclick="reveal(${jsq(r.dest_dir)})" title="${esc(short(r.dest_dir))}">${I.folder} ${esc(r.home_name)}</span>${r.pls.filter(p=>p.name!==r.home_name).map(p=>`<span class="chip" style="opacity:.7">♫ ${esc(p.name)}</span>`).join('')}</td>
@@ -2890,7 +3030,7 @@ function plMore(ev, i){
   menuAt(ev, [...it, '-', ...plMenu(pl, i).slice(1)]);
 }
 function missMore(ev){
-  menuAt(ev, [[`${I.search} ${running('outside_scan')?'Buscando en otras carpetas…':'Buscar en otras carpetas'}`, () => trashScan('outside'), running('outside_scan'), '¿Las descargaste en otra carpeta? Busco en Descargas, Escritorio y las carpetas de tu Música que no están en Ajustes'],
+  menuAt(ev, [[`${I.search} ${running('outside_scan')?'Buscando en otras carpetas…':'Buscar en otras carpetas'}`, () => trashScan('outside'), running('outside_scan'), '¿Las descargaste en otra carpeta? Busco en Descargas, Escritorio y las carpetas de tu Música que no están en Configuración'],
     [`${I.trash} ${running('trash_scan')?'Buscando en la papelera…':'Buscar en la papelera'}`, () => trashScan(), running('trash_scan'), '¿Borraste alguna sin querer? Busco en la papelera las que te faltan'],
     '-', [`${I.chart} Exportar a Excel`, () => exportMissing()]]);
 }
@@ -2918,7 +3058,7 @@ async function checkUpdates(){
     }
   }catch(e){}
 }
-// botón de Ajustes: revisa ya mismo si hay versión nueva (y la baja para instalarla al reiniciar)
+// Configuración → General: revisa ya mismo si hay versión nueva (y la baja para instalarla al reiniciar)
 // diagnóstico de Spotify: qué responde exactamente y qué hacer
 async function spCheck(force){
   toast(force ? 'Volviendo a preguntarle a Spotify…' : 'Probando Spotify…');
@@ -3122,7 +3262,7 @@ async function colReset(ev, c){ ev.preventDefault(); ev.stopPropagation(); const
   await savePref('col_w', w); renderTable(); }
 async function tcSave(){ const v = [...document.querySelectorAll('.tcx')].filter(c=>c.checked).map(c=>c.value); closeModal(); await savePref('track_cols', v); renderTable(); }
 function sortBy(c){ if(SO.col===c) SO.dir=-SO.dir; else { SO.col=c; SO.dir=1; } renderTable(); }
-function show(v){ if(v!==S.view) $('main').scrollTop = 0; if(v==='usb' && S.view!=='usb') usbInit(); if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn') cxInit(); S.view=v; S.q=''; render(); }
+function show(v){ if(v!==S.view) $('main').scrollTop = 0; if(v==='usb' && S.view!=='usb') usbInit(); if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn' && !(CX && CX.dirty)) cxInit(); if(v==='general' && S.view!=='general' && !(GX && GX.dirty)) gxInit(); S.view=v; S.q=''; render(); }
 
 // ---------- juntar toda tu música en tu carpeta de playlists (2.50.0) ----------
 let GA = {data:null, sel:new Set(), loading:false};
@@ -3137,7 +3277,7 @@ async function gatherLoad(){
 function gatherView(){
   const d = GA.data, dest = esc((d&&d.dest) || (S.settings.dest_root||'').split(/[\\/]/).pop());
   const head = `<div class="vhead"><h2>Juntar toda tu música en «${dest}»</h2>
-    <span class="sub">Lo que tienes en tus <b>otras carpetas de música</b> (Ajustes) hoy se usa donde está y nunca se mueve. Aquí lo traes a tu carpeta de playlists: cada canción va a la carpeta de su playlist (también las de subcarpetas, como <i>Brainwasher › Soft</i> o <i>Crossover › ADC</i>); la que no está en ninguna playlist va a <code>${esc((d&&d.nopl)||'_Sin Playlist')}</code>; si ya tienes una canción con el mismo nombre, es repetida y la de afuera va a <code>_duplicados</code> (no se crean copias «Canción (2)»). Rekordbox y tus programas quedan apuntando al archivo nuevo (sin perder cues) y los accesos directos van a la Papelera. Nunca se borra música y todo queda en Historial para deshacer.</span></div>`;
+    <span class="sub">Lo que tienes en tus <b>otras carpetas de música</b> (Configuración → General) hoy se usa donde está y nunca se mueve. Aquí lo traes a tu carpeta de playlists: cada canción va a la carpeta de su playlist (también las de subcarpetas, como <i>Brainwasher › Soft</i> o <i>Crossover › ADC</i>); la que no está en ninguna playlist va a <code>${esc((d&&d.nopl)||'_Sin Playlist')}</code>; si ya tienes una canción con el mismo nombre, es repetida y la de afuera va a <code>_duplicados</code> (no se crean copias «Canción (2)»). Rekordbox y tus programas quedan apuntando al archivo nuevo (sin perder cues) y los accesos directos van a la Papelera. Nunca se borra música y todo queda en Historial para deshacer.</span></div>`;
   if(GA.loading || running('gather_info')) return head + '<div class="empty"><p>Revisando tus otras carpetas…</p></div>';
   if(!d) return head + `<div class="empty"><button class="primary" onclick="gatherLoad()">Revisar mis otras carpetas</button></div>`;
   if(!(d.items||[]).length) return head + `<div class="empty"><h3>No tienes otras carpetas de música</h3><p class="art">Toda tu música ya vive en «${dest}».</p></div>`;
@@ -3174,7 +3314,7 @@ let CX = null;
 function cxInit(){
   const so = S.sources||{}, de = S.dests||{};
   CX = {dirty:false,
-    spotify:{enabled: (so.spotify||{}).enabled!==false},
+    spotify:{enabled: (so.spotify||{}).enabled!==false, client_id:S.settings.client_id||'', liked:!!S.settings.include_liked, liked_name:S.settings.liked_name||'Me gusta', open:!S.settings.client_id},
     deezer:{enabled:!!(so.deezer||{}).enabled || !!((so.deezer||{}).user), user:(so.deezer||{}).user||'', playlists:((so.deezer||{}).playlists||[]).join('\n'), include_loved:(so.deezer||{}).include_loved!==false},
     archivos:{enabled:!!(so.archivos||{}).folder && (so.archivos||{}).enabled!==false, folder:(so.archivos||{}).folder||''},
     rekordbox:{enabled:!!(de.rekordbox||{}).wanted, available:!!(de.rekordbox||{}).available},
@@ -3186,7 +3326,7 @@ function cxInit(){
     folder_name: S.settings.rekordbox_folder||'BrainOrder'};
   CX.deezer.enabled = !!(so.deezer||{}).enabled; CX.archivos.enabled = !!(so.archivos||{}).enabled;
 }
-function cxDirty(){ CX.dirty=true; const b=$('cxSave'); if(b) b.disabled=false; }
+function cxDirty(){ CX.dirty=true; const b=$('cxSave'); if(b) b.disabled = b.nextElementSibling.disabled = false; }
 const tog = (on, fn) => `<label class="sw"><input type="checkbox" ${on?'checked':''} onchange="${fn}"><i></i></label>`;
 function connView(){
   if(!CX) cxInit();
@@ -3196,8 +3336,13 @@ function connView(){
 
   <section><h3>Fuentes de playlists</h3>
     <div class="cx"><div class="cxh"><b>Spotify</b><span class="tag ${S.connected?'ok':''}">${S.connected?'conectado':'sin conectar'}</span>${tog(c.spotify.enabled,"CX.spotify.enabled=this.checked;cxDirty()")}</div>
-      <div class="hint">Tus playlists y Me gusta. Necesita el Client ID de tu app de desarrollador (Ajustes).
-        <div style="margin-top:8px"><button onclick="connect()">${S.connected?'Desconectar':'Conectar Spotify'}</button> <button class="ghost" onclick="openSettings()">Ajustes de Spotify</button> <button class="ghost" onclick="spCheck()">${I.pulse} Probar Spotify</button></div></div></div>
+      <div class="hint" style="margin-bottom:0">Tus playlists y las canciones que te gustan.
+        <div style="margin-top:8px"><button onclick="connect()">${S.connected?'Desconectar':'Conectar Spotify'}</button> <button class="ghost" onclick="spCheck()">${I.pulse} Probar Spotify</button></div></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" ${c.spotify.liked?'checked':''} onchange="CX.spotify.liked=this.checked;cxDirty()"> Incluir lo que me gusta como playlist llamada</label>
+        <input class="t" id="cxLiked" aria-label="Nombre de la playlist de lo que te gusta" value="${esc(c.spotify.liked_name)}" oninput="CX.spotify.liked_name=this.value;cxDirty()" style="width:180px"></div>
+      <details ${c.spotify.open?'open':''} ontoggle="CX.spotify.open=this.open" style="margin-top:14px"><summary style="cursor:pointer;font-size:var(--t-sm)">App de Spotify (Client ID)</summary>
+        <div class="hint" style="margin:8px 0">En <code>developer.spotify.com/dashboard</code> crea una app (Web API), agrega como Redirect URI <code>${esc(S.settings.redirect_uri||'')}</code> y pega aquí su Client ID. No necesitas el Client Secret.</div>
+        <input class="t mono" id="cxCid" aria-label="Client ID" value="${esc(c.spotify.client_id)}" placeholder="Client ID, 32 caracteres" oninput="CX.spotify.client_id=this.value;cxDirty()"></details></div>
 
     <div class="cx"><div class="cxh"><b>Deezer</b><span class="tag">sin login</span>${tog(c.deezer.enabled,"CX.deezer.enabled=this.checked;cxDirty();render()")}</div>
       ${c.deezer.enabled?`<label class="f">Tu perfil (link o número) — trae tus playlists públicas</label>
@@ -3269,7 +3414,12 @@ async function cxPick(which){
 }
 async function cxPickNml(){ const p = await api().pick_file(CX.traktor.nml, 'nml'); if(p){ CX.traktor.nml = p; cxDirty(); render(); } }
 async function cxSave(){
-  const c = CX;
+  const c = CX, sp = c.spotify, S0 = S.settings;
+  if(sp.client_id.trim() !== (S0.client_id||'') || sp.liked !== !!S0.include_liked || sp.liked_name.trim() !== (S0.liked_name||'')){
+    const q = await api().save_settings({client_id:sp.client_id.trim(), include_liked:sp.liked, liked_name:sp.liked_name.trim() || 'Me gusta'});
+    if(q && q.ok===false){ toast(esc(q.error), true); return; }
+    await stRefresh();
+  }
   const payload = {folder_name: c.folder_name,
     sources:{spotify:{enabled:c.spotify.enabled},
       deezer:{enabled:c.deezer.enabled, user:c.deezer.user, playlists:c.deezer.playlists.split('\n').map(x=>x.trim()).filter(Boolean), include_loved:c.deezer.include_loved},
@@ -3324,7 +3474,7 @@ function wizRender(){
   if(id==='hola') body = `<div class="big">${w.first?'Instalación de BrainOrder':'Asistente de configuración'}</div>
     <p>BrainOrder te ayuda a tener en tu computador las canciones de tus playlists (Spotify, Deezer, Apple Music, SoundCloud, Tidal…), ordenadas en carpetas y listas dentro de tus programas de DJ.</p>
     ${w.pre?'<div class="box">'+I.ok+' Ya elegiste tus carpetas'+(w.client_id?' y tu Client ID de Spotify':'')+' en el instalador: aquí están puestas, solo revisa y sigue.</div>':''}
-    <div class="box">En ${steps.length-1} pasos: carpetas → programas de DJ → de dónde vienen tus playlists${w.spotify?' → conectar Spotify':''} → listo. Todo se puede cambiar después en <b>Conexiones</b>, <b>Reglas</b> y <b>Ajustes</b>.</div>
+    <div class="box">En ${steps.length-1} pasos: carpetas → programas de DJ → de dónde vienen tus playlists${w.spotify?' → conectar Spotify':''} → listo. Todo se puede cambiar después en <b>Configuración</b>.</div>
     <div class="box">${I.lock} BrainOrder nunca borra música: lo repetido se aparta en una carpeta <code>_duplicados</code>, cada programa de DJ se respalda antes de tocarlo y todo lo que mueve se puede deshacer desde <b>Historial</b>.</div>`;
   if(id==='carpetas') body = `<div class="big">Tus carpetas</div>
     ${pickRow(I.folder+' Dónde quieres tu música organizada (una subcarpeta por playlist)', w.dest_root, "wizPick('dest_root')")}
@@ -3368,14 +3518,14 @@ function wizRender(){
       <button class="primary" ${!ok||w.spBusy?'disabled':''} id="wizSpBtn" onclick="wizSpotify()">${w.spBusy?'Esperando a Spotify…':w.connected?'Volver a conectar':'Conectar y probar'}</button>
       <span style="font-size:var(--t-sm)">${w.connected?`${I.ok} Conectado${w.spUser?' como <b>'+esc(w.spUser)+'</b>':''}`:w.spBusy?'Autoriza en la ventana del navegador y vuelve aquí.':''}</span></div>
     ${w.spErr?`<div class="box warn" style="margin-top:10px">${esc(w.spErr)}</div>`:''}
-    <p class="hint" style="margin-top:10px">Si prefieres hacerlo después, sigue sin conectar: queda en <b>Ajustes</b>.</p>`; }
+    <p class="hint" style="margin-top:10px">Si prefieres hacerlo después, sigue sin conectar: queda en <b>Configuración → Conexiones</b>.</p>`; }
   if(id==='listo'){ const dj = Object.entries(w.dj).filter(([,v])=>v).map(([k])=>DJ_LABEL[k]).concat(w.m3u?['M3U']:[]);
     const src = [w.spotify?'Spotify':'', w.deezer?'Deezer':'', w.files?'archivos exportados':''].filter(Boolean);
     body = `<div class="big">Todo listo ${I.ok}</div>
     <div class="box">${I.phones} Playlists de: <b>${src.join(', ')||'—'}</b>${w.spotify?(w.connected?' · Spotify conectado':CID_RE.test(w.client_id)?' · falta autorizar Spotify (te lo abro al terminar)':' · <span style="color:var(--org)">falta el Client ID de Spotify</span>'):''}</div>
     <div class="box">${I.sliders} Programas de DJ: <b>${dj.join(', ')||'ninguno'}</b> (carpeta «${esc(w.folder_name)}»)</div>
     <div class="box">${I.folder} Música organizada en <code>${esc(short(w.dest_root))}</code><br>${I.download} Descargas en <code>${esc(short(w.inbox))}</code><br>${I.search} Además busca en ${w.roots.size} carpeta${w.roots.size!==1?'s':''}.</div>
-    ${w.spotify&&!CID_RE.test(w.client_id)?'<div class="box warn">Sin Client ID no puedo leer tus playlists de Spotify: puedes ponerlo después en Ajustes.</div>':''}
+    ${w.spotify&&!CID_RE.test(w.client_id)?'<div class="box warn">Sin Client ID no puedo leer tus playlists de Spotify: puedes ponerlo después en Conexiones.</div>':''}
     <p class="hint">Al terminar: ${w.spotify&&CID_RE.test(w.client_id)&&!w.connected?'autorizas Spotify en el navegador, luego ':''}traigo tus playlists y le das <b>${I.refresh} Analizar</b> a la que quieras.</p>
     <p class="hint" style="opacity:.7">BrainOrder by <b>@BRAINWASHERDJ</b> · © @BRAINWASHERDJ, todos los derechos reservados.</p>`; }
   const err = wizCheck(id);
@@ -3625,7 +3775,7 @@ async function lostLoad(){
 }
 function lostVisible(){
   const q = (LO.q||'').toLowerCase();
-  return (LO.data ? LO.data.items : []).filter(x => (!LO.kind || x.kind===LO.kind || (LO.kind==='dup' && x.state==='dup')) && (!q || (x.title+' '+x.artist+' '+x.pls.join(' ')).toLowerCase().includes(q)));
+  return tsRows('lost', (LO.data ? LO.data.items : []).filter(x => (!LO.kind || x.kind===LO.kind || (LO.kind==='dup' && x.state==='dup')) && (!q || (x.title+' '+x.artist+' '+x.pls.join(' ')).toLowerCase().includes(q))));
 }
 const lostGone = () => (LO.data ? LO.data.items : []).filter(x => x.state==='lost' && !x.action && x.kind==='sin');
 function lostView(){
@@ -3660,7 +3810,7 @@ function lostView(){
       <input placeholder="Buscar…" value="${esc(LO.q)}" oninput="LO.q=this.value; clearTimeout(LO.t); LO.t=setTimeout(()=>{renderMain(); const i=document.querySelector('#main input[placeholder=\\'Buscar…\\']'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},200)" style="flex:1;min-width:140px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit">
       <button class="ghost" onclick="lostAll(true)">Marcar las de la lista</button><button class="ghost" onclick="lostAll(false)">Ninguna</button>
       <button id="loGo" class="primary" ${running('rb_lost_replace')?'disabled':''} onclick="lostAsk()">Reparar</button></div>
-    ${rows.length ? `<table><tr><th></th><th>En Rekordbox</th><th>¿Dónde está?</th><th>Playlists</th><th>Archivo que queda</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+    ${rows.length ? `<table data-ts="lost"><tr><th></th><th>En Rekordbox</th><th>¿Dónde está?</th><th>Playlists</th><th>Archivo que queda</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
 }
 // ---------- grillas dudosas en Rekordbox ----------
 // GR.data: {items:[{id,path,title,artist,genre,pls,npl,len,bpm,mik_bpm,sig,ext,why:[{c,t,s}],sev,audio}], total, hidden,
@@ -3819,8 +3969,8 @@ function gridSet(r){ GR.raw = r; GR.data = gridSplit(r, BPM_C, false); GR.bpm = 
 function gridMarked(){ return gridVisible().filter(x => GR.sel.has(x.id)); }
 function gridVisible(){
   const q = (GR.q||'').toLowerCase();
-  return (GR.data ? GR.data.items : []).filter(x => (!GR.f || x.why.some(w => w.c===GR.f) || (GR.f==='audio' && x.audio)) &&
-    (!q || (x.title+' '+x.artist+' '+x.genre+' '+x.pls.join(' ')).toLowerCase().includes(q)));
+  return tsRows('grid', (GR.data ? GR.data.items : []).filter(x => (!GR.f || x.why.some(w => w.c===GR.f) || (GR.f==='audio' && x.audio)) &&
+    (!q || (x.title+' '+x.artist+' '+x.genre+' '+x.pls.join(' ')).toLowerCase().includes(q))));
 }
 function gridView(){
   const d = GR.data, busy = running('grid_audio') || running('grid_scan');
@@ -3874,7 +4024,7 @@ function gridView(){
       <button class="ghost" ${marked.length?'':'disabled'} onclick="gridOk(gridMarked().map(x => x.id))" title="Ya las revisé: no mostrarlas más">✓ Están bien</button>
       <button id="grGo" class="primary" ${running('grid_playlist')||!marked.length?'disabled':''} onclick="gridAsk()">Pasar a Rekordbox</button></div>
     ${!all.length ? `<div class="empty"><h3>Ninguna grilla dudosa</h3><p>Revisé ${d.total} canciones de tu colección.${d.to_measure?' Mide el audio para revisar también dónde cae el kick.':''}</p></div>` :
-      rows.length ? `<table><tr><th></th><th></th><th>Canción</th><th>BPM</th><th>Qué pasa</th><th></th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+      rows.length ? `<table data-ts="grid"><tr><th></th><th></th><th>Canción</th><th>BPM</th><th>Qué pasa</th><th></th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
 }
 async function cueFix(){
   const ids = gridMarked().filter(x => x.why.some(w => w.c==='cues' || w.c==='cue1')).map(x => x.id);
@@ -3955,12 +4105,12 @@ function bfView(){
       ${BF.res.skipped && BF.res.skipped.length ? `<br><span class="art">${BF.res.skipped.length} no se pudieron: ${BF.res.skipped.slice(0,5).map(s => esc(s.why)).join(', ')}${BF.res.skipped.length>5?'…':''}</span>` : ''}</div>` : '';
   if(!GR.data) return head + undo + res + `<div class="empty"><p>${GR.err ? esc(GR.err) : 'Leyendo las grillas de tu colección…'}</p></div>`;
   const oth = bfOther(), othHtml = oth.length ? `<h3 style="margin:18px 0 6px">Otros problemas de BPM <span class="art">(${oth.length} · por ahora para revisar; el botón todavía no los corrige)</span></h3>
-    <table><tr><th></th><th>Canción</th><th>BPM</th><th>Por qué</th></tr>${oth.slice(0, 300).map(x => `<tr><td style="width:34px">${pvBtn({source:x.path, id:'o'+x.id, name:x.title, artists:[x.artist]})}</td>
+    <table data-ts="bpmo"><tr><th></th><th>Canción</th><th>BPM</th><th>Por qué</th></tr>${tsRows('bpmo', oth).slice(0, 300).map(x => `<tr><td style="width:34px">${pvBtn({source:x.path, id:'o'+x.id, name:x.title, artists:[x.artist]})}</td>
       <td><div>${esc(x.title)}</div><div class="art">${esc(x.artist)}${x.genre?` · ${esc(x.genre)}`:''}</div></td>
       <td class="mono">${bfFmt(x.bpm)}${x.mik_bpm?`<div class="art">MIK ${esc(String(x.mik_bpm))}</div>`:''}</td>
       <td>${x.why.map(w => `<div><span class="chip" style="cursor:default;color:${(GRID_C[w.c]||[])[1]||'var(--text)'}">${(GRID_C[w.c]||[w.c])[0]}</span> <span class="art">${esc(w.t)}</span></div>`).join('')}</td></tr>`).join('')}</table>${oth.length>300?`<div class="art">Mostrando 300 de ${oth.length}.</div>`:''}` : '';
   if(!all.length) return head + undo + res + `<div class="empty"><h3>Ninguna con el BPM al doble ni a la mitad</h3><p>Revisé ${GR.data.total} canciones.</p></div>` + othHtml;
-  const q = (BF.q||'').toLowerCase(), rows = all.filter(x => !q || (x.title+' '+x.artist+' '+x.genre).toLowerCase().includes(q));
+  const q = (BF.q||'').toLowerCase(), rows = tsRows('bpm', all.filter(x => !q || (x.title+' '+x.artist+' '+x.genre).toLowerCase().includes(q)));
   const nd = all.filter(x => sel.has(x.id) && x.fx===0.5).length, nh = all.filter(x => sel.has(x.id) && x.fx===2).length;
   const rbOpen = GR.data.rekordbox_running;
   const tb = rows.slice(0, 500).map(x => `<tr><td style="width:30px"><input type="checkbox" data-i="${esc(x.id)}" ${sel.has(x.id)?'checked':''} onchange="this.checked?BF.sel.add(this.dataset.i):BF.sel.delete(this.dataset.i);renderMain()"></td>
@@ -3978,7 +4128,7 @@ function bfView(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <input placeholder="Buscar…" value="${esc(BF.q)}" oninput="BF.q=this.value; clearTimeout(BF.t); BF.t=setTimeout(()=>{renderMain(); const i=document.querySelector('#main input[placeholder=\\'Buscar…\\']'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},200)" style="flex:1;min-width:140px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit">
       <button class="ghost" onclick="rows_bf(true)">Marcar las de la lista</button><button class="ghost" onclick="rows_bf(false)">Ninguna</button></div>
-    <table><tr><th></th><th></th><th>Canción</th><th>BPM</th><th>Por qué</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: busca para ver otras. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` + othHtml;
+    <table data-ts="bpm"><tr><th></th><th></th><th>Canción</th><th>BPM</th><th>Por qué</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: busca para ver otras. «Marcar las de la lista» marca todas las del filtro.</div>`:''}` + othHtml;
 }
 function rows_bf(on){ const q = (BF.q||'').toLowerCase(), sel = bfSel(); bfItems().filter(x => !q || (x.title+' '+x.artist+' '+x.genre).toLowerCase().includes(q)).forEach(x => on ? sel.add(x.id) : sel.delete(x.id)); renderMain(); }
 async function bfFix(){
@@ -4009,7 +4159,7 @@ async function npLoad(){
 }
 function npVisible(){
   const q = (NP.q||'').toLowerCase();
-  return (NP.data ? NP.data.rows : []).filter(x => (!NP.where || x.where===NP.where) && (!q || (x.artist+' '+x.title+' '+base(x.path)).toLowerCase().includes(q)));
+  return tsRows('np', (NP.data ? NP.data.rows : []).filter(x => (!NP.where || x.where===NP.where) && (!q || (x.artist+' '+x.title+' '+base(x.path)).toLowerCase().includes(q))));
 }
 const npPlName = id => ((NP.data.playlists.find(p=>p.id===id) || NP.news.find(p=>p.id===id))||{}).name || '';
 function npOpts(sel, first){
@@ -4104,7 +4254,7 @@ function npView(){
       <select id="npBulk" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 8px;font:inherit;max-width:220px">${npOpts('', 'Poner a las marcadas…')}</select><button class="ghost" onclick="npBulk()">Aplicar</button>
       <button class="ghost" onclick="npNew(null)" title="Crea una playlist y pónsela a las canciones marcadas">${I.plus} Playlist nueva</button>
       <button id="npGo" class="primary" onclick="npGo()">Llevar a su playlist</button></div>
-    ${rows.length ? `<table><tr><th></th><th>Canción</th><th>Dónde está</th><th>Llevar a</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+    ${rows.length ? `<table data-ts="np"><tr><th></th><th>Canción</th><th>Dónde está</th><th>Llevar a</th></tr>${tb}</table>${rows.length>500?`<div class="art">Mostrando 500 de ${rows.length}: filtra o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
 }
 // de qué carpetas lee «Sin playlist» (además de tus descargas)
 function npDirsBox(){
@@ -4321,7 +4471,7 @@ function mdVisible(){
   const q = (MD.q||'').toLowerCase();
   const out = (MD.data?MD.data.rows:[]).filter(x => (!MD.f || x.problems.includes(MD.f)) && (!q || (x.name+' '+(x.cur.artist||'')+' '+(x.cur.title||'')+' '+((MD.ed[x.path]||{}).artist||'')).toLowerCase().includes(q)));
   if(MD.sort){ const k = new Map(out.map(x => [x.path, mdSortKey(x)])); out.sort((a,b) => k.get(a.path) < k.get(b.path) ? -1 : k.get(a.path) > k.get(b.path) ? 1 : 0); }
-  return out;
+  return tsRows('meta', out);
 }
 function mdNewName(x){ const e = MD.ed[x.path]; if(!e) return ''; const ext = (x.name.match(/\.[^.]+$/)||[''])[0];
   const n = ((e.artist?e.artist+' - ':'') + e.title).replace(/[\\/:*?"<>|]/g,'_').replace(/\s+/g,' ').trim(); return n ? n + ext : ''; }
@@ -4417,7 +4567,7 @@ function mdView(){
     .map(([k,l]) => `<button class="${MD.f===k?'pick on':'ghost'}" onclick="MD.f=${jsq(k)};renderMain()">${esc(l)}</button>`).join('');
   return head + `<div class="art" style="margin-bottom:6px">Revisé <b>${d.total}</b> canciones; <b>${d.rows.length}</b> tienen algo incompleto.</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center">${chips}
-      <span class="art" style="margin-left:auto">Ordenar por</span><select onchange="MD.sort=this.value;renderMain()" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit">${MD_SORTS.map(([v,t])=>`<option value="${v}" ${v===MD.sort?'selected':''}>${t}</option>`).join('')}</select></div>
+      <span class="art" style="margin-left:auto">Ordenar por</span><select onchange="delete TS.meta;MD.sort=this.value;renderMain()" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit">${MD_SORTS.map(([v,t])=>`<option value="${v}" ${v===MD.sort?'selected':''}>${t}</option>`).join('')}</select></div>
     <datalist id="mdGenres">${mdGenreList().map(g=>`<option value="${esc(g)}">`).join('')}</datalist>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <input placeholder="Buscar…" value="${esc(MD.q)}" oninput="MD.q=this.value; clearTimeout(MD.t); MD.t=setTimeout(()=>{renderMain(); const i=document.querySelector('#main input[placeholder=\\'Buscar…\\']'); if(i){i.focus(); i.setSelectionRange(i.value.length,i.value.length);}},200)" style="${IN_ST};flex:1;min-width:140px">
@@ -4425,7 +4575,7 @@ function mdView(){
       <input id="mdG" placeholder="Género para las marcadas" list="mdGenres" autocomplete="off" oninput="gAuto(this,event)" onkeydown="gKey(this,event)" style="${IN_ST};width:190px"><button class="ghost" onclick="mdGenre()">Aplicar</button>
       ${running('meta_lookup') ? `<button class="ghost" onclick="api().meta_lookup_stop()">${I.stop} Parar la búsqueda</button>` : `<button class="ghost" onclick="mdWeb()" title="Busca artista, título y género en Deezer y Apple Music (gratis, sin gastar Spotify)">${I.globe} Buscar datos en internet</button>`}
       <button id="mdGo" class="primary" onclick="mdGo()">Arreglar</button></div>
-    ${rows.length ? `<table><tr><th></th><th>Canción</th><th>Artista y título</th><th>Género</th><th>Archivo</th><th></th></tr>${tb}</table>${rows.length>400?`<div class="art">Mostrando 400 de ${rows.length}: filtra o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+    ${rows.length ? `<table data-ts="meta"><tr><th></th><th>Canción</th><th>Artista y título</th><th>Género</th><th>Archivo</th><th></th></tr>${tb}</table>${rows.length>400?`<div class="art">Mostrando 400 de ${rows.length}: filtra o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
 }
 function mdWebBadge(x){
   const w = MD.web[x.path];
@@ -4680,7 +4830,7 @@ function dupSum(){ const s = dupSel(), el = $('dupSum'), b = $('dupGo');
   if(b) b.disabled = !s.n || running('dup_apply'); }
 function dupsView(){
   const sc = DUP.scan, busyScan = running('dup_scan');
-  const head = `<div class="vhead"><h2>Duplicados</h2><span class="sub">Archivos repetidos en toda tu música: carpetas de playlists, descargas y las demás carpetas de Ajustes (respetando tus exclusiones).</span>
+  const head = `<div class="vhead"><h2>Duplicados</h2><span class="sub">Archivos repetidos en toda tu música: carpetas de playlists, descargas y las demás carpetas de Configuración → General (respetando tus exclusiones).</span>
     <div class="sp"><button class="primary" ${busyScan?'disabled':''} onclick="dupScan()">${busyScan?'Buscando…':I.search+' '+(sc?'Volver a buscar':'Buscar duplicados')}</button></div></div>` + ncBox();
   if(!sc) return head + `<div class="empty"><h3>Busca archivos repetidos</h3><p>Encuentra <b>copias idénticas</b> (aunque tengan otro nombre) y la <b>misma canción</b> en otro formato o calidad.
     Te sugiero cuál conservar —el que tiene cues en Rekordbox, el analizado con Mixed In Key, el de mejor calidad— y tú decides. Nada se borra: lo que apartes va a <code>_duplicados</code> y se puede deshacer.</p></div>`;
@@ -4796,7 +4946,7 @@ function rlOrder(order){
   return known.concat(rest.filter(id=>id!=='liked'), rest.filter(id=>id==='liked'));
 }
 const plName = id => { const p=(S.analysis||[]).find(x=>x.id===id); return p ? (p.liked?'♥ ':'')+p.name : id; };
-function rlDirty(){ RL.dirty = true; RL.preview = null; const b=$('rlSave'); if(b) b.disabled=false; const p=$('rlPrev'); if(p) p.innerHTML=''; }
+function rlDirty(){ RL.dirty = true; RL.preview = null; const b=$('rlSave'); if(b) b.disabled = b.nextElementSibling.disabled = false; const p=$('rlPrev'); if(p) p.innerHTML=''; }
 function rulesView(){
   if(!RL) rulesInit();
   const r = RL.r, pv = RL.preview;
@@ -4940,7 +5090,7 @@ async function unignore(id){
 // ---------- acciones ----------
 async function connect(){
   if(S.connected){ await api().disconnect(); S.connected=false; render(); return; }
-  if(!S.settings.client_id){ openSettings(); toast('Primero pega el Client ID de tu app de Spotify.', true); return; }
+  if(!S.settings.client_id){ show('conn'); toast('Primero pega el Client ID de tu app de Spotify.', true); return; }
   toast('Se abrió Spotify en tu navegador: autoriza y vuelve aquí…');
   const r = await api().connect();
   if(r.ok){ S.connected=true; toast(`Conectado como <b>${esc(r.user)}</b>.`); render(); loadPlaylists(); return; } else taskErr(r);
@@ -5122,7 +5272,7 @@ async function exportMissing(){
   else if(!r.cancelled) toast(esc(r.error), true);
 }
 function reveal(p){ api().reveal(p); }
-// Links de Deezer/Spotify: preguntar si van a deemix (o lo que elegiste recordar en Ajustes)
+// Links de Deezer/Spotify: preguntar si van a deemix (o lo que elegiste recordar en General)
 const DMX_RE = /^https:\/\/(www\.)?(deezer\.com\/([a-z]{2}\/)?(track|album|playlist|artist)\/\d+|deezer\.page\.link\/|link\.deezer\.com\/|open\.spotify\.com\/(intl-[a-z]+\/)?(track|album|playlist)\/)/i;
 function openUrl(u){
   if(!DMX_RE.test(u||'')){ api().open_url(u); return; }
@@ -5132,7 +5282,7 @@ function openUrl(u){
   window._dmxUrl = u;
   modal(`<h3>¿Abrir en deemix?</h3>
     <div class="art" style="word-break:break-all;margin-bottom:10px">${esc(hostLabel(u))} · <code>${esc(u)}</code></div>
-    <label style="display:flex;gap:8px;align-items:center;font-size:var(--t-sm)"><input type="checkbox" id="dmxRem"> Recordar mi elección (se cambia en Ajustes)</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:var(--t-sm)"><input type="checkbox" id="dmxRem"> Recordar mi elección (se cambia en Configuración → General)</label>
     <div class="actions"><button onclick="closeModal()">Cancelar</button>
       <button onclick="dmxPick('browser')">${I.globe} Abrir en el navegador</button>
       <button class="primary" onclick="dmxPick('deemix')">${I.download} Abrir en deemix</button></div>`);
@@ -5150,65 +5300,44 @@ async function toDeemix(u){
     ` <a class="lnk" onclick="api().open_url(${jsq(u)})">Abrir en el navegador</a>`, true);
 }
 
-function openSettings(){
-  const s = S.settings;
-  modal(`<h3 style="display:flex;align-items:center;gap:8px">Ajustes
-      <button class="ghost" style="margin-left:auto;font-size:var(--t-sm)" onclick="closeModal();openWizard()">${I.compass} Asistente de configuración</button></h3>
-    <div style="display:flex;align-items:center;gap:10px;margin:-4px 0 12px"><span class="art">BrainOrder <b class="mono">${esc((S.version||{}).version||'?')}</b> · by @BRAINWASHERDJ</span>
-      <button style="margin-left:auto;font-size:var(--t-sm)" id="btnUpd" onclick="checkUpdatesNow()">${I.refresh} Buscar actualizaciones</button></div>
-    <div class="box"><b>App de Spotify:</b> en <code>developer.spotify.com/dashboard</code> crea una app (Web API), agrega como Redirect URI
-      <code>${esc(s.redirect_uri)}</code> y pega aquí su Client ID. No necesitas el Client Secret.</div>
-    <label class="f">Client ID</label><input class="t mono" id="sClient" value="${esc(s.client_id)}" placeholder="32 caracteres">
-    <label class="f">Carpeta espejo de Spotify (una subcarpeta por playlist)</label>${folderField('sDest', s.dest_root)}
-    <label class="f">Carpeta de descargas por organizar</label>${folderField('sInbox', s.inbox)}
+// ---------- Configuración → General (antes, la ventana «Ajustes») ----------
+// Cada ajuste vive en un solo sitio: carpetas, links y la app aquí; Spotify y programas de DJ en Conexiones; exclusiones y prioridad en Reglas.
+let GX = null;
+function gxInit(){ const s = S.settings; GX = {dirty:false, dest_root:s.dest_root||'', inbox:s.inbox||'', roots:[...(s.library_roots||[])]}; }
+function gxDirty(){ GX.dirty = true; renderMain(); }
+function generalView(){
+  if(!GX) gxInit();
+  const pick = (k, t, d) => `<label class="f">${t}</label><div class="pick"><div class="pickpath" title="${esc(GX[k])}" onclick="gxPick('${k}')">${I.folder} ${esc(short(GX[k])||'Sin elegir')}</div><button onclick="gxPick('${k}')">Elegir…</button></div><div class="art" style="margin-top:4px">${d}</div>`;
+  return `<div class="rules"><h2>General</h2>
+  <p class="hint">Tus carpetas y la app. Spotify y tus programas de DJ están en <a class="lnk" onclick="show('conn')">Conexiones</a>; las exclusiones y la prioridad, en <a class="lnk" onclick="show('rules')">Reglas</a>.</p>
+  <section><h3>Carpetas</h3>
+    ${pick('dest_root', 'Tu música organizada', 'Una subcarpeta por playlist.')}
+    ${pick('inbox', 'Descargas por organizar', 'Lo que caiga aquí aparece en «Por organizar».')}
     <label class="f">Otras carpetas donde ya tienes música</label>
-    <div id="rootsList"></div>
-    <button onclick="addRoot()" style="margin-top:6px">＋ Agregar carpeta…</button>
-    <label class="f">Nombre de la carpeta de playlists en tus programas de DJ</label><input class="t" id="sRb" value="${esc(s.rekordbox_folder)}">
-    <div class="box" style="margin-top:8px;display:flex;gap:10px;align-items:center">
-      <span style="flex:1">${I.sliders} <b>Programas de DJ</b>: ${(()=>{ const on = Object.values(S.dests||{}).filter(x=>x.enabled).map(x=>esc(x.label)); return on.length ? 'activos ' + on.join(', ') : 'ninguno activo'; })()}. Rekordbox, Traktor, Serato, Engine DJ y M3U se activan en Conexiones.</span>
-      <button onclick="closeModal(); show('conn')">Abrir Conexiones</button></div>
-    <label class="f">Links de Deezer y Spotify (canción, álbum, playlist)</label>
-    <select class="t" id="sDmx" style="width:auto">
-      ${[['ask','Preguntarme si abrir en deemix'],['deemix','Abrir siempre en deemix'],['browser','Abrir siempre en el navegador']]
-        .map(([v,l])=>`<option value="${v}" ${(PREF.deemix||'ask')===v?'selected':''}>${l}</option>`).join('')}</select>
-    <label class="f">Canciones que te gustan</label>
-    <div style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="sLiked" ${s.include_liked?'checked':''}>
-      <span>Incluir como playlist llamada</span><input class="t" id="sLikedName" value="${esc(s.liked_name)}" style="width:180px"></div>
-    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" onclick="saveSettings()">Guardar</button></div>`);
-  draftRoots = [...(s.library_roots||[])]; renderRoots();
+    ${GX.roots.map((r,i)=>`<div class="pick" style="margin-bottom:6px"><div class="pickpath" style="cursor:default" title="${esc(r)}">${I.folder} ${esc(short(r))}</div><button class="ib sq" onclick="GX.roots.splice(${i},1);gxDirty()" title="Quitar" aria-label="Quitar">${IC.x}</button></div>`).join('') || '<div class="art" style="margin-bottom:6px">Ninguna.</div>'}
+    <button onclick="gxAdd()">${I.plus} Agregar carpeta…</button>
+    ${GX.dirty ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)"><button class="primary" onclick="gxSave()">Guardar carpetas</button><button onclick="gxInit();renderMain()">Descartar</button><span class="art">Elegir otra carpeta no mueve ningún archivo.</span></div>` : ''}
+  </section>
+  <section><h3>Links de Deezer y Spotify</h3>
+    <p class="hint">Qué hacer al tocar el link de una canción, un álbum o una playlist.</p>
+    <select aria-label="Qué hacer con los links" onchange="savePref('deemix', this.value).then(()=>toast('Guardado.'))">${[['ask','Preguntarme si abrir en deemix'],['deemix','Abrir siempre en deemix'],['browser','Abrir siempre en el navegador']]
+      .map(([v,l])=>`<option value="${v}" ${(PREF.deemix||'ask')===v?'selected':''}>${l}</option>`).join('')}</select></section>
+  <section><h3>BrainOrder ${esc((S.version||{}).version||'')}</h3>
+    <p class="hint">by @BRAINWASHERDJ. Se actualiza sola al abrirla; aquí puedes revisar ya mismo.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="btnUpd" onclick="checkUpdatesNow()">${I.refresh} Buscar actualizaciones</button><button class="ghost" onclick="openWizard()">${I.compass} Asistente de configuración</button></div></section></div>`;
 }
-// ---------- selector de carpetas (Finder) ----------
-let draftRoots = [];
-function folderField(id, val){
-  return `<div class="pick"><div class="pickpath" id="${id}" data-path="${esc(val)}" title="${esc(val)}" onclick="pickInto('${id}')">${I.folder} ${esc(short(val)||'Sin elegir')}</div>
-    <button onclick="pickInto('${id}')">Elegir…</button></div>`;
-}
-async function pickInto(id){
-  const el=$(id); const p = await api().pick_folder(el.dataset.path);
-  if(p){ el.dataset.path=p; el.title=p; el.innerHTML = I.folder+' '+esc(short(p)); }
-}
-function renderRoots(){
-  $('rootsList').innerHTML = draftRoots.length ? draftRoots.map((r,i)=>`<div class="pick" style="margin-top:6px">
-    <div class="pickpath" title="${esc(r)}">${I.folder} ${esc(short(r))}</div><button class="ib sq" onclick="draftRoots.splice(${i},1);renderRoots()" title="Quitar">${IC.x}</button></div>`).join('')
-    : '<div class="art" style="padding:4px 0">Ninguna</div>';
-}
-async function addRoot(){
-  const p = await api().pick_folder(draftRoots[draftRoots.length-1]||'');
-  if(p && !draftRoots.includes(p)){ draftRoots.push(p); renderRoots(); }
-}
-async function saveSettings(){
-  const s = {client_id:$('sClient').value, dest_root:$('sDest').dataset.path, inbox:$('sInbox').dataset.path,
-    library_roots:draftRoots, rekordbox_folder:$('sRb').value, include_liked:$('sLiked').checked, liked_name:$('sLikedName').value};
-  const r = await api().save_settings(s);
+async function gxPick(k){ const p = await api().pick_folder(GX[k]); if(p && p !== GX[k]){ GX[k] = p; gxDirty(); } }
+async function gxAdd(){ const p = await api().pick_folder(GX.roots[GX.roots.length-1]||''); if(p && !GX.roots.includes(p)){ GX.roots.push(p); gxDirty(); } }
+async function gxSave(){
+  const r = await api().save_settings({dest_root:GX.dest_root, inbox:GX.inbox, library_roots:GX.roots});
   if(r && r.ok===false){ toast(esc(r.error), true); return; }
-  if($('sDmx') && $('sDmx').value !== (PREF.deemix||'ask')) await savePref('deemix', $('sDmx').value);
-  const st = await api().get_state(S.rev ?? null); S.settings = st.settings; S.inboxCount = st.inbox_count || 0; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
-  if(st.analysis && (S.rev===undefined || st.rev >= S.rev)) setAnalysis(st.analysis, st.rev);
-  closeModal(); render();
-  toast(`Ajustes guardados. Descargas: <code>${esc(short(S.settings.inbox))}</code> (${S.inboxCount} archivo${S.inboxCount!==1?'s':''}).` + folderRenMsg(r && r.folder_rename) + rootRenMsg(r && r.root_renamed));
+  await stRefresh(); gxInit(); render();
+  toast(`Carpetas guardadas. Descargas: <code>${esc(short(S.settings.inbox))}</code> (${S.inboxCount} archivo${S.inboxCount!==1?'s':''}).` + rootRenMsg(r && r.root_renamed));
 }
-
+async function stRefresh(){
+  const st = await api().get_state(S.rev ?? null); S.settings = {...st.settings, setup_done:!!st.setup_done}; S.inboxCount = st.inbox_count || 0; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
+  if(st.analysis && (S.rev===undefined || st.rev >= S.rev)) setAnalysis(st.analysis, st.rev);
+}
 window.addEventListener('pywebviewready', async () => {
   const st = await api().get_state();
   S.connected = st.connected; S.settings = st.settings; S.analysis = st.analysis; S.rev = st.rev; S.foreign = st.foreign || {}; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
