@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.66.4 (repetida que no se quitaba):** en una playlist que se lee de Rekordbox, dos versiones de la misma canción se pueden ver con el mismo archivo. «Quitar las de más» no quitaba nada allá y el aviso volvía. Ahora sale de la playlist la versión que no se está usando (su archivo no se borra) y, si no se puede, te lo dice.
+
 **2.66.3 (importante, canciones que solo tienes como archivo):** las que Spotify no encontró se quedan en su playlist en BrainOrder y en tus programas de DJ aunque la vuelvas a analizar (antes se perdían). Si un Organizar fuera a quitar más de 20 canciones de Rekordbox, no quita ninguna y te pregunta: **Conservarlas** o **Quitarlas de Rekordbox**.
 
 **2.66.3 (varias canciones a la vez):** en una playlist y en «Por descargar», marca con **Seleccionar**, con ⌘ (Ctrl en Windows) + clic o, seguidas, con ⇧ + clic; ⌘A marca todas las que se ven y Esc desmarca. Abajo sale la barra con lo que puedes hacer con ellas. En las demás listas con casillas, ⇧ + clic marca todas las del medio.

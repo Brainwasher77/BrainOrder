@@ -3997,6 +3997,33 @@ class Api:
         return out
 
     @staticmethod
+    def _dj_shared_paths(paths, rows, all_rows):
+        """Playlist que se lee de un programa de DJ (Rekordbox…) con dos versiones de la misma canción que en
+        BrainOrder se ven con el MISMO archivo: allá son dos archivos distintos. Por la ruta que se ve no hay ninguna
+        repetida que quitar (y no se quitaba nada): hay que quitar allá la otra versión, la que no se está usando.
+        paths: archivos de la playlist en el programa. -> los que salen de allá. Siempre queda al menos uno."""
+        from fuentes import carpetas as FC
+        nk = plataforma.path_key
+        by_id = {}
+        for p in dict.fromkeys(paths or []):
+            by_id.setdefault(FC.track_id(p), []).append(p)
+        groups = {}
+        for r in rows:
+            if r.get("source"):
+                groups.setdefault(nk(r["source"]), []).append(r)
+        out = []
+        for s, picked in groups.items():
+            ids = list(dict.fromkeys(x.get("id") for x in all_rows or [] if x.get("source") and nk(x["source"]) == s))
+            ids = [i for i in ids if i in by_id]
+            real = {i for i in ids if any(nk(p) == s for p in by_id[i])}
+            want = {r.get("id") for r in picked}
+            # primero la que marcaste; el archivo que se usa, de último (es el que se queda)
+            order = sorted(ids, key=lambda i: (i in real, i not in want))
+            for i in order[:max(0, min(len(picked), len(ids) - 1))]:
+                out += by_id[i]
+        return out
+
+    @staticmethod
     def _local_name(uri):
         """spotify:local:artista:álbum:título:segundos -> «Artista - Título»."""
         import urllib.parse
@@ -5181,7 +5208,20 @@ class Api:
             if ra:
                 out_paths = [r["source"] for r in rows_all if r.get("source") and nk(r["source"]) not in stay]
                 # repetida en la playlist: allá también se quita UNA de las copias, no todas
-                one = [r["source"] for r in rows_all if r.get("source") and nk(r["source"]) in stay]
+                shared = [r for r in rows_all if r.get("source") and nk(r["source"]) in stay]
+                one = [r["source"] for r in shared]
+                if shared and sa == "carpetas":
+                    try:
+                        import dj_playlists as DJ
+                        there = ((DJ.read(self._cfg, ra[0]) or {}).get(ra[1]) or {}).get("paths") or []
+                        alt = self._dj_shared_paths(there, shared, A.get("tracks"))
+                    except Exception as e:
+                        config.log(f"repetida en {ra[0]}: {e!r}")
+                        alt = []
+                    if alt:
+                        config.log(f"repetida en {ra[0]} {A['name']}: sale {[os.path.basename(p) for p in alt]}")
+                        out_paths, one = out_paths + alt, []
+                        res["alt_out"] = [Path(p).stem for p in alt]
                 ops.append({"ref": ra, "remove": out_paths + [now(x) for x in out_paths],
                             "remove_one": one + [now(x) for x in one]})
             if ops:
@@ -5199,6 +5239,12 @@ class Api:
                     # su archivo no se pudo sacar (no cuentan las repetidas: la otra copia sigue a propósito)
                     res["still"] = sum(1 for r in rows if r.get("id") in left
                                        and not (r.get("source") and nk(r["source"]) in stay))
+                    # repetidas: tiene que haber quedado una fila menos por cada una; si no, se dice (antes la app
+                    # decía «listo» y la repetida seguía ahí)
+                    for s in {nk(r["source"]) for r in rows if r.get("source")} & stay:
+                        was = {x.get("id") for x in A.get("tracks") or [] if x.get("source") and nk(x["source"]) == s}
+                        if len(was) > 1 and was <= left:
+                            res["still_rep"] = res.get("still_rep", 0) + 1
 
                 def put(data, pid=pid, meta=meta, tracks=tracks):
                     cur = next((x for x in data["playlists"] if x["id"] == pid), None)

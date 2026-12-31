@@ -2221,10 +2221,13 @@ async function tmDone(res, dj){
     ? `${I.ok} Playlist nueva <b>«${esc(x.into)}»</b> creada${(x.spotify||{}).state ? ' (también en Spotify)' : ''} y ${song} ${pl_?'pasaron':'pasó'} ahí desde «${esc(x.name)}».`
     : x.into
     ? (x.added ? `${I.ok} ${song} ${pl_?'pasaron':'pasó'} de «${esc(x.name)}» a <b>«${esc(x.into)}»</b>${pl_ && x.already ? ` (${x.already} ya ${x.already===1?'estaba':'estaban'})` : ''}.` : `${I.ok} ${song} ${pl_?'salieron':'salió'} de «${esc(x.name)}» (<b>«${esc(x.into)}»</b> ya ${pl_?'las':'la'} tenía).`)
+    : x.still_rep >= x.count ? '' : x.shared && x.shared===x.count ? `${I.ok} ${song} ya no está${x.count>1?'n':''} repetida${x.count>1?'s':''} en <b>«${esc(x.name)}»</b>.`
     : `${I.ok} ${song} ya no est${x.count>1?'án':'á'} en <b>«${esc(x.name)}»</b>.`;
   if(f.moved) msg += `<br>${I.folder} ${f.home ? `Archivo a <code>${esc(short(f.to))}</code>` : ''}${f.home && f.dup ? ' · ' : ''}${f.dup ? `copia repetida a <code>${esc(short(f.dup_dir))}</code>` : ''}.` + undoLink(f);
   if(f.kept) msg += `<br><span class="art">Su archivo se quedó donde estaba (otra versión o chocaba por nombre).</span>`;
-  if(x.shared){ const sn = (x.shared_names||[]).slice(0,3).map(n=>'«'+esc(n)+'»').join(', ');
+  if(x.alt_out && x.alt_out.length) msg += `<br><span class="art">Salió la otra versión: ${x.alt_out.slice(0,3).map(n=>'«'+esc(n)+'»').join(', ')}${x.alt_out.length>3?'…':''}. Su archivo no se borró.</span>`;
+  if(x.still_rep) msg += `<br><span style="color:var(--org)">${x.still_rep>1?`${x.still_rep} canciones siguen repetidas`:'La canción sigue repetida'} en «${esc(x.name)}»: no pude quitar la de más.</span>`;
+  else if(x.shared && !(x.alt_out||[]).length){ const sn = (x.shared_names||[]).slice(0,3).map(n=>'«'+esc(n)+'»').join(', ');
     msg += `<br><span class="art">${x.shared>1 ? `${x.shared} canciones estaban repetidas` : `${sn||'La canción'} estaba dos veces`} en «${esc(x.name)}»${x.shared>1&&sn?` (${sn}${x.shared>3?'…':''})`:''}: se quitó una y el archivo se queda en su carpeta porque la otra lo sigue usando.</span>`; }
   if(f.skipped && f.skipped.length) msg += `<br><span style="color:var(--org)">No se movió: ${f.skipped.slice(0,3).map(k=>esc(k.file+' ('+k.why+')')).join('; ')}</span>`;
   const sps = [x.spotify, x.spotify_src].filter(Boolean);
