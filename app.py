@@ -98,11 +98,13 @@ UI_DEFAULTS = {"pl_sort": "spotify",       # orden de la lista de playlists
                "grp_closed": [],           # grupos de playlists cerrados en la lista de la izquierda
                "track_cols": ["key", "energy", "bpm", "status", "file"],  # columnas de la lista de canciones
                "col_w": {},                # ancho (px) de esas columnas, arrastrando el borde
+               "pv_start": "skip",          # escuchar: saltar la intro o desde el inicio
                "deemix": "ask"}            # links de Deezer/Spotify: preguntar, siempre deemix o siempre navegador
 UI_CHOICES = {"pl_sort": {"spotify", "missing_desc", "missing_asc", "complete", "incomplete", "organize",
                           "name", "size", "created_desc", "created_asc", "updated_desc"},
               "cmp_sort": {"list", "name", "name_desc", "created_desc", "created_asc", "updated_desc",
                            "size_desc", "size_asc", "common"},
+              "pv_start": {"skip", "start"},
               "deemix": {"ask", "deemix", "browser"}}
 
 
@@ -343,14 +345,60 @@ class Api:
             self._send(None, None, "done")
             self._tl.task = None
 
+    def _media_server(self):
+        import audio_server
+        audio_server.start(lambda: [self._cfg.get("dest_root"), self._cfg.get("inbox")]
+                           + list(self._cfg.get("library_roots") or []))
+        return audio_server
+
+    def covers(self):
+        """Collages del cajón de vinilos: los que ya están guardados y las playlists a las que les falta (o cambiaron)."""
+        import caratulas
+        srv, an = self._media_server(), self._analysis() or []
+        ready, todo = {}, []
+        for a in an:
+            if a.get("pending") or a.get("ignored"):
+                continue
+            sig = caratulas.signature(a.get("tracks"))
+            f = caratulas.current(a["id"], sig)
+            if f is None:
+                todo.append(a["id"])
+            else:
+                ready[a["id"]] = [srv.collage_url(f), srv.collage_url(caratulas.small(f))] if f else []
+        if an:
+            caratulas.prune({a["id"] for a in an})
+        return {"ok": True, "ready": ready, "todo": todo}
+
+    def cover_sources(self, pid):
+        """Carátulas de las canciones de una playlist, para que la ventana arme su collage."""
+        import caratulas
+        a = next((x for x in self._analysis() or [] if x["id"] == pid), None)
+        if a is None:
+            return {"ok": False, "error": "La playlist ya no está."}
+        srv = self._media_server()
+        paths = [p for p in caratulas.candidates(a.get("tracks")) if srv._allowed(p)]
+        return {"ok": True, "sig": caratulas.signature(a.get("tracks")), "urls": [srv.cover_url(p) for p in paths]}
+
+    def cover_save(self, pid, sig, data="", mini=""):
+        """Guarda el collage que armó la ventana (data: JPEG en base64; vacío = ninguna canción trae carátula)."""
+        import base64
+        import caratulas
+        if not re.fullmatch(r"[0-9a-f]{40}", str(sig or "")) or not any(x["id"] == pid for x in self._analysis() or []):
+            return {"ok": False, "error": "La playlist ya no está."}
+        try:
+            f = caratulas.save(pid, sig, *(base64.b64decode(x or "", validate=True) for x in (data, mini)))
+        except ValueError:
+            return {"ok": False, "error": "No pude guardar el collage."}
+        srv = self._media_server()
+        return {"ok": True, "url": [srv.collage_url(f), srv.collage_url(caratulas.small(f))] if f else []}
+
     def preview(self, path=None, artist="", title="", isrc=""):
         """Vista previa de una canción: tu archivo (si lo tienes) o 30 s de Deezer (si te falta)."""
         import audio_server
         if path and os.path.isfile(path):
-            audio_server.start(lambda: [self._cfg.get("dest_root"), self._cfg.get("inbox")]
-                               + list(self._cfg.get("library_roots") or []))
+            self._media_server()
             if audio_server._allowed(path):
-                return {"ok": True, "url": audio_server.url_for(path), "kind": "file"}
+                return {"ok": True, "url": audio_server.url_for(path), "kind": "file", "cover": audio_server.cover_url(path)}
         if not title:
             return {"ok": False, "error": "No hay archivo para escuchar."}
         try:

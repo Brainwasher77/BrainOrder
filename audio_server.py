@@ -53,6 +53,36 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _image(self, route, q):
+        """/c: la carátula que trae dentro un archivo de tus carpetas · /i: un collage ya guardado."""
+        import caratulas
+        data = None
+        try:
+            if route == "/c":
+                p = _resolve_allowed((q.get("p") or [""])[0])
+                data = caratulas.embedded(str(p)) if p else None
+            else:
+                p = caratulas.file((q.get("f") or [""])[0])
+                data = p.read_bytes() if p else None
+        except OSError:
+            data = None
+        mime = caratulas.kind(data) if data else None
+        if not mime:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        # la ventana dibuja el collage con estas imágenes: necesita permiso para leerlas (la clave ya va en la dirección)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store" if route == "/c" else "private, max-age=86400")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_GET(self):
         # solo pedidos hechos a esta misma dirección local (no a un nombre de internet que apunte aquí)
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
@@ -62,6 +92,10 @@ class _Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         if not secrets.compare_digest((q.get("k") or [""])[0].encode(), _STATE["key"].encode()):
             self.send_error(403)
+            return
+        route = urllib.parse.urlparse(self.path).path
+        if route in ("/c", "/i"):
+            self._image(route, q)
             return
         path = _resolve_allowed((q.get("p") or [""])[0])
         if path is None:
@@ -131,3 +165,11 @@ def start(roots):
 
 def url_for(path):
     return (f"http://127.0.0.1:{_STATE['port']}/a?k={_STATE['key']}&p=" + urllib.parse.quote(str(path)))
+
+
+def cover_url(path):
+    return f"http://127.0.0.1:{_STATE['port']}/c?k={_STATE['key']}&p=" + urllib.parse.quote(str(path))
+
+
+def collage_url(name):
+    return f"http://127.0.0.1:{_STATE['port']}/i?k={_STATE['key']}&f={name}"
