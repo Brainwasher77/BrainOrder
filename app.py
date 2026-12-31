@@ -98,12 +98,14 @@ UI_DEFAULTS = {"pl_sort": "spotify",       # orden de la lista de playlists
                "grp_closed": [],           # grupos de playlists cerrados en la lista de la izquierda
                "track_cols": ["key", "energy", "bpm", "status", "file"],  # columnas de la lista de canciones
                "col_w": {},                # ancho (px) de esas columnas, arrastrando el borde
+               "theme": "grafito",         # apariencia: grafito (la de siempre) o Liquid Glass
                "pv_start": "skip",          # escuchar: saltar la intro o desde el inicio
                "deemix": "ask"}            # links de Deezer/Spotify: preguntar, siempre deemix o siempre navegador
 UI_CHOICES = {"pl_sort": {"spotify", "missing_desc", "missing_asc", "complete", "incomplete", "organize",
                           "name", "size", "created_desc", "created_asc", "updated_desc"},
               "cmp_sort": {"list", "name", "name_desc", "created_desc", "created_asc", "updated_desc",
                            "size_desc", "size_asc", "common"},
+              "theme": {"grafito", "glass"},
               "pv_start": {"skip", "start"},
               "deemix": {"ask", "deemix", "browser"}}
 

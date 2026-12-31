@@ -1,5 +1,5 @@
 {
-  "version": "2.67.1",
-  "build": 165,
-  "notes": "En una playlist que abriste desde los vinilos, la flecha hacia abajo te devuelve al cajón, en el mismo disco donde estabas."
+  "version": "2.68.0",
+  "build": 166,
+  "notes": "Tema nuevo «Liquid Glass» en Configuración → General → Apariencia: paneles de vidrio sobre la luz de tus carátulas, que cambia con el disco que tengas al frente. El tema de siempre sigue ahí. Los vinilos ahora se ven con perspectiva y reflejo también en Mac (antes salían planos), e Inicio usa todo el ancho de la ventana."
 }
