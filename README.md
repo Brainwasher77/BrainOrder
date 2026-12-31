@@ -160,6 +160,16 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.66.3 (importante, canciones que solo tienes como archivo):** las que Spotify no encontró se quedan en su playlist en BrainOrder y en tus programas de DJ aunque la vuelvas a analizar (antes se perdían). Si un Organizar fuera a quitar más de 20 canciones de Rekordbox, no quita ninguna y te pregunta: **Conservarlas** o **Quitarlas de Rekordbox**.
+
+**2.66.3 (varias canciones a la vez):** en una playlist y en «Por descargar», marca con **Seleccionar**, con ⌘ (Ctrl en Windows) + clic o, seguidas, con ⇧ + clic; ⌘A marca todas las que se ven y Esc desmarca. Abajo sale la barra con lo que puedes hacer con ellas. En las demás listas con casillas, ⇧ + clic marca todas las del medio.
+
+**2.66.3 (playlist repetida):** Spotify a veces manda la misma playlist dos veces y salía repetida en la lista; ahora sale una.
+
+**2.66.3 (escuchar antes de decidir):** en Biblioteca → Duplicados, las canciones que esperan tu decisión tienen ▶ en cada versión. Al pasar de una a la otra sigue en el mismo segundo.
+
+**2.66.3 (avisos que se ocultan solos):** los avisos de la esquina se van a los 5 segundos (10 si son errores o traen botones). Con el mouse encima, o abiertos con un clic, se quedan. Todos siguen completos en Notificaciones.
+
 **2.66.2 (descargas que esperan tu decisión):** una descarga que se parece a una canción que ya tienes, pero dura distinto, ya no cuenta como «por organizar». Antes la ventana prometía moverla, Organizar no la tocaba y volvía a salir siempre. Ahora sale aparte en Organizar, con las dos duraciones y el botón **Decidir ahora**.
 
 **2.66.0 (arrastrar, ordenar y Configuración en un solo lugar):** ya no hay ventana de Ajustes: las carpetas, los links y las actualizaciones están en Configuración → General, y lo de Spotify en Conexiones, cada cosa una sola vez. Arrastra una playlist a otra carpeta en la lista de la izquierda (o varias marcadas desde Grupos); mientras arrastras se ven solo tus carpetas y «Carpeta nueva…». Con grupos como carpetas, unos segundos después se mudan su música, Rekordbox (cerrado; si está abierto, al cerrarlo) y tus otros programas. Se deshace desde el aviso; Esc cancela. Todas las tablas con títulos se ordenan tocando el título: una vez, al revés y como venía. Corregido: después de Organizar con el orden de Rekordbox, quitar una repetida decía «cambió en Spotify: vuelve a analizarla»; ahora, si de verdad cambió, se vuelve a leer sola y lo que agregaste en Spotify no se pierde.

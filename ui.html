@@ -223,6 +223,12 @@ th.sortable:hover,th.sortable.on,.tsh:hover,.tsh.on{color:var(--text)}
 .eb{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle;margin-right:6px}
 .eb i{display:block;height:100%}
 #tbl tr[data-src]{cursor:context-menu}
+/* marcar varias canciones: la casilla sale en el lugar del número */
+.sc{position:relative;min-width:38px} .sc input{display:none;margin:3px 0 0} #tbl tr:hover>.sc input,#tbl.picking .sc input,#tbl tr.sel>.sc input{display:inline-block}
+#tbl tr:hover>.sc span,#tbl.picking .sc span,#tbl tr.sel>.sc span{display:none}
+#tbl tr.sel>td{background:rgba(200,245,60,.09)} #tbl.picking tr[data-pos],#tbl.picking tr[data-mid]{cursor:pointer}
+#selBar{position:fixed;left:270px;right:12px;width:fit-content;margin:0 auto;bottom:18px;z-index:8;display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;background:var(--panel2);border:1px solid var(--edge);border-radius:var(--r);padding:9px 10px 9px 16px;box-shadow:0 12px 32px rgba(0,0,0,.42)}
+#selBar.on{display:flex} body.pv-on #selBar{bottom:calc(var(--pvh,64px) + 24px)} body.sel-on #toasts{bottom:84px;max-height:calc(100vh - 102px)} body.sel-on.pv-on #toasts{bottom:calc(var(--pvh,64px) + 90px)} body.sel-on #main{padding-bottom:110px} body.sel-on.pv-on #main{padding-bottom:calc(var(--pvh,64px) + 110px)}
 .pv{width:26px;height:26px;min-height:0;padding:0;line-height:0;border-radius:50%;margin-right:10px;background:transparent;border:1px solid var(--line);color:var(--mute);flex:none}
 .pv .ic{width:11px;height:11px}
 .pv:hover,.pv.on{border-color:var(--acid);color:var(--acid);background:transparent}
@@ -375,7 +381,7 @@ body.pv-on .modal{max-height:calc(100vh - var(--pvh,64px) - 68px)}
 #toasts{position:fixed;bottom:18px;right:18px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-height:calc(100vh - 36px);overflow:auto;pointer-events:none}
 #toasts>*{pointer-events:auto;flex:none}
 .toast{position:relative;background:var(--panel2);border:1px solid var(--edge);border-radius:var(--r);padding:13px 40px 13px 16px;width:380px;max-width:calc(100vw - 36px);cursor:pointer;box-shadow:0 12px 32px rgba(0,0,0,.42);overflow-wrap:anywhere;font-size:var(--t-sm)}
-.toast.err{border-color:var(--miss)}
+.toast.err{border-color:var(--miss)} .toast{transition:opacity .2s} .toast.bye{opacity:0}
 .toast .tx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .toast.act{border-color:var(--acid)}
 /* con botones: nunca se recorta, para que se vean */
@@ -745,9 +751,10 @@ async function cancelTask(k){
 function taskErr(r){ if(r.cancelled){ toast(esc(r.error)); return; } if(r.spotify_paused !== undefined){ S.spPause = r.spotify_paused; renderCore(); } if(r.dup) toast(esc(r.error)); else toast(esc(r.error), true); }
 const warnHtml = r => (r && r.warnings && r.warnings.length) ? '<br><span style="color:var(--org)">' + r.warnings.map(esc).join('<br>') + '</span>' : '';
 // ---------- avisos (esquina) y Notificaciones ----------
-// Un aviso se queda hasta que lo cierras con la ×. Clic: se abre completo. Todos quedan en «Notificaciones».
+// Un aviso se oculta solo (5 s; 10 s si es un error o trae botones). Con el mouse encima o abierto, espera. Clic: se abre
+// completo. Todos quedan en «Notificaciones»; los que se ocultan solos cuentan como nuevos hasta que los veas.
 // NT.list: el más nuevo primero. html solo existe mientras la app está abierta; en el disco se guarda el texto.
-const NT = {list:[], open:[], id:0, loaded:false, q:'', only:false, SHOW:3, MAX:300};
+const NT = {list:[], open:[], id:0, loaded:false, q:'', only:false, SHOW:3, MAX:300, SECS:5, SECS_LONG:10};
 const ntText = h => { const d = document.createElement('template'); d.innerHTML = String(h??'').replace(/<br\s*\/?>|<\/(div|p|li|h3)>/gi, '\n'); return d.content.textContent.replace(/[ \t]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim(); };
 const ntWhen = t => { const d = new Date(t), h = d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}); return d.toDateString()===new Date().toDateString() ? 'hoy '+h : d.toLocaleDateString('es',{day:'numeric',month:'short'})+' '+h; };
 const ntGet = id => NT.list.find(x=>x.id===id);
@@ -761,9 +768,19 @@ function toast(msg, err, key){
     x.n += key?0:1; x.t = Date.now(); x.html = String(msg); x.text = text;
   } else x = {id:++NT.id, t:Date.now(), html:String(msg), text, err:!!err, n:1, seen:false, key:key||''};
   x.tmp = !err && !key && text.endsWith('…');  // «Moviendo…»: lo reemplaza el aviso siguiente (el resultado)
+  x.left = (x.err || x.key || /<(button|a)\b/i.test(x.html) ? NT.SECS_LONG : NT.SECS) * 1000;
   NT.list.unshift(x); NT.list.length = Math.min(NT.list.length, NT.MAX); NT.open.unshift(x.id);
   ntPaint(); ntSave();
 }
+function ntTick(ms){  // cuenta el tiempo en pantalla; se detiene mientras lees (mouse encima, abierto o ventana oculta)
+  const box = $('toasts'); if(!NT.open.length || !box || document.hidden || box.matches(':hover') || box.contains(document.activeElement) || box.querySelector('.toast.open')) return;
+  const out = NT.open.filter(id=>{ const x = ntGet(id); return !x || (x.left = (x.left ?? NT.SECS*1000) - ms) <= 0; });
+  if(!out.length) return;
+  box.querySelectorAll('.toast').forEach(e=>{ if(out.includes(+e.dataset.id)) e.classList.add('bye'); });
+  setTimeout(()=>{ if(box.matches(':hover') || box.querySelector('.toast.open')){ box.querySelectorAll('.bye').forEach(e=>e.classList.remove('bye')); return; }
+    NT.open = NT.open.filter(id=>!out.includes(id)); ntPaint(); }, 220);
+}
+setInterval(()=>ntTick(500), 500);
 function ntDropTmp(){ const n = NT.open.length; NT.open = NT.open.filter(id=>{ const x = ntGet(id); if(x && x.tmp) x.seen = true; return x && !x.tmp; }); return n !== NT.open.length; }
 function ntPaint(){
   const box = $('toasts'); if(!box) return;
@@ -797,7 +814,7 @@ async function ntLoad(){
 function ntSeen(){ let c = false; NT.list.forEach(x=>{ if(!x.seen){ x.seen = c = true; } }); if(c){ ntCount(); ntSave(); } }
 function noticesView(){
   return `<div class="rules"><h2 style="margin-top:0">Notificaciones</h2>
-    <p class="hint" style="margin-top:-6px">Los avisos que salen en la esquina quedan aquí completos, del más nuevo al más viejo (los últimos ${NT.MAX}). Cerrar un aviso no lo borra de esta lista.</p>
+    <p class="hint" style="margin-top:-6px">Los avisos de la esquina se ocultan solos a los ${NT.SECS} segundos (${NT.SECS_LONG} si son errores o traen botones) y quedan aquí completos, del más nuevo al más viejo (los últimos ${NT.MAX}). Deja el mouse encima de uno para que no se vaya.</p>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input class="search" id="ntQ" style="flex:1;min-width:200px;margin:0" placeholder="Buscar en los avisos…" value="${esc(NT.q)}" oninput="NT.q=this.value;ntList()">
       <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${NT.only?'checked':''} onchange="NT.only=this.checked;ntList()"> Solo errores</label>
       <button class="ghost" onclick="ntClearAsk()">Borrar todo</button></div><div id="ntL"></div></div>`;
@@ -1267,6 +1284,8 @@ function pvFrom(el){ pvPlay({source: el.dataset.src, artists: [el.dataset.a], na
 async function pvPlay(r){
   const au = $('pvAudio'), k = pvKey(r);
   if(PV.key === k && au.src){ pvToggle(); return; }
+  // comparar dos versiones: al pasar de una a la otra sigue en el mismo segundo
+  const at = /^nc\d/.test(r.id||'') && PV.key && PV.key.split('|').pop() === r.id && au.duration ? au.currentTime : null;
   PV.key = k; pvMark();
   if(!PV.unlocked){ PV.unlocked = true; try{ au.src = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA=='; au.play().catch(()=>{}); }catch(e){} }  // macOS: el sonido se habilita con este clic
   $('pvName').textContent = ((r.artists||[]).filter(Boolean).join(', ') ? r.artists.filter(Boolean).join(', ') + ' – ' : '') + r.name;
@@ -1278,7 +1297,7 @@ async function pvPlay(r){
   $('pvInfo').innerHTML = x.kind === 'file' ? esc(base(r.source)) : `Vista previa de 30 s de Deezer${x.found?' · '+esc(x.found):''}${x.link?` · <a class="lnk" onclick="openUrl(${jsq(x.link)})">Abrir en Deezer</a>`:''}`;
   $('pvDrop').style.display = x.kind === 'file' ? '' : 'none';
   au.src = x.url;
-  au.onloadedmetadata = () => { if(x.kind === 'file' && au.duration > 90) au.currentTime = au.duration * 0.25; };  // salta la intro
+  au.onloadedmetadata = () => { if(at !== null){ au.currentTime = Math.min(at, Math.max(0, au.duration - 5)); return; } if(x.kind === 'file' && au.duration > 90) au.currentTime = au.duration * 0.25; };  // salta la intro
   au.onerror = () => { if(PV.key === k){ $('pvInfo').textContent = 'No se pudo reproducir este archivo aquí (formato no compatible con la vista previa).'; $('pvPlay').innerHTML = IC.play; } };
   try{ await au.play(); }catch(e){ $('pvPlay').innerHTML = IC.play; $('pvInfo').innerHTML += ' · <b>dale ▶ para escuchar</b>'; }
 }
@@ -1433,19 +1452,19 @@ window.onMikAnalyzed = async x => {
 
 // ---------- menú del clic derecho sobre una canción ----------
 let CM = null;  // {items: [[texto, fn] | '-' | ['#', título]]}
-function cmenuOpen(x, y, items){
+function cmenuOpen(x, y, items, up){  // up: se abre hacia arriba desde y
   const m = $('cmenu'); CM = {fns: []};
   m.innerHTML = items.map(it => {
     if(it === '-') return '<div class="cs"></div>';
     if(it[0] === '#') return `<div class="ch" title="${esc(it[1])}">${esc(it[1])}</div>`;
     const [txt, fn, dis, tip] = it; CM.fns.push(fn);
     const [, ic, name] = /^(<svg class="i.*?<\/svg>)?\s*([^]*)$/.exec(txt);
-    return `<div class="ci${dis?' dis':''}" title="${esc(tip||name)}" onclick="cmenuRun(${CM.fns.length-1})">${ic}${esc(name)}</div>`;
+    return `<div class="ci${dis?' dis':''}" title="${esc(tip||name)}" onclick="cmenuRun(${CM.fns.length-1})">${ic||""}${esc(name)}</div>`;
   }).join('');
   m.classList.add('show');
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(6, Math.min(x, innerWidth - w - 6)) + 'px';
-  m.style.top = Math.max(6, Math.min(y, innerHeight - h - 6)) + 'px';
+  m.style.top = Math.max(6, Math.min(up ? y - h : y, innerHeight - h - 6)) + 'px';
 }
 function cmenuClose(){ $('cmenu').classList.remove('show'); }
 function cmenuRun(i){ const fn = CM && CM.fns[i]; cmenuClose(); if(fn) fn(); }
@@ -1853,10 +1872,12 @@ document.addEventListener('contextmenu', e => {
   if(!tr) return;
   e.preventDefault();
   if(tr.dataset.mid !== undefined){
+    if(selMulti(tr)){ cmenuOpen(e.clientX, e.clientY, selMenu()); return; }
     const r = missingUnique().find(x => x.id === tr.dataset.mid); if(r) cmenuOpen(e.clientX, e.clientY, songMenu(r, null));
     return;
   }
   const m = /^pl:(\d+)$/.exec(S.view||''); if(!m) return;
+  if(selMulti(tr)){ cmenuOpen(e.clientX, e.clientY, selMenu()); return; }
   const pl = S.analysis[+m[1]], r = pl && pl.tracks.find(t => t.pos === +tr.dataset.pos);
   if(r) cmenuOpen(e.clientX, e.clientY, songMenu(r, pl));
 });
@@ -1900,6 +1921,115 @@ function songMenu(r, pl){
   it.push([I.copy+' Copiar «' + label + '»', async () => { const x = await api().copy_text(label); toast(x.ok ? 'Copiado.' : esc(x.error), !x.ok); }]);
   return it;
 }
+// ---------- marcar varias canciones (playlists y «Por descargar») ----------
+// SEL.m: clave de la fila (posición en la playlist, o id en «Por descargar») -> id de la canción. Si la lista cambia y en
+// esa posición hay otra canción, esa marca se cae: nunca se actúa sobre una que no marcaste.
+const SEL = {view:null, m:new Map(), last:null, on:false, rows:[]};
+const selKey = r => S.view==='missing' ? r.id : String(r.pos);
+const selPl = () => { const m = /^pl:(\d+)$/.exec(S.view||''); return m ? S.analysis[+m[1]] : null; };
+const selId = () => S.view==='missing' ? 'missing' : (selPl()||{}).id || null;
+const selCls = r => SEL.m.has(selKey(r)) ? ' class="sel"' : '';
+const selTd = (r, n) => `<td class="mono sc" style="color:var(--mute)"><span>${n}</span><input type="checkbox" aria-label="Marcar" ${SEL.m.has(selKey(r))?'checked':''}></td>`;
+const selBtn = () => `<button class="ghost" id="selTog" style="font-size:var(--t-xs);padding:3px 8px" onclick="selToggle()">${I.ok} ${SEL.on?'Terminar':'Seleccionar'}</button>`;
+function selAll(){ return S.view==='missing' ? missingUnique() : (selPl()||{}).tracks || []; }
+function selRows(){ return selAll().filter(r => SEL.m.get(selKey(r)) === r.id); }
+function selSync(){  // al cambiar de lista se desmarca; si la lista cambió, se quedan solo las que siguen ahí
+  const id = selId(); if(SEL.view !== id){ SEL.view = id; SEL.m = new Map(); SEL.last = null; SEL.on = false; SEL.rows = []; }
+  else if(SEL.m.size) SEL.m = new Map(selRows().map(r => [selKey(r), r.id]));
+  if(!id) selBar();
+}
+function selClear(){ SEL.m = new Map(); SEL.last = null; SEL.on = false; selPaint(); }
+function selToggle(){ if(SEL.on || SEL.m.size) selClear(); else { SEL.on = true; selPaint(); } }
+const selTrKey = tr => tr.dataset.mid !== undefined ? tr.dataset.mid : tr.dataset.pos;
+const selMulti = tr => SEL.m.size > 1 && SEL.m.has(selTrKey(tr));
+function selPaint(){
+  const t = $('tbl'); if(t){ t.classList.toggle('picking', SEL.on || SEL.m.size>0);
+    t.querySelectorAll('tr[data-pos],tr[data-mid]').forEach(tr => { const on = SEL.m.has(selTrKey(tr)); tr.classList.toggle('sel', on); const c = tr.querySelector('.sc input'); if(c) c.checked = on; }); }
+  const b = $('selTog'); if(b) b.innerHTML = I.ok + (SEL.on || SEL.m.size ? ' Terminar' : ' Seleccionar');
+  selBar();
+}
+function selClick(tr, ev, box){
+  const k = selTrKey(tr), by = new Map(SEL.rows.map(r => [selKey(r), r])), r = by.get(k); if(!r) return;
+  const on = !SEL.m.has(k), ks = [...by.keys()], a = ev.shiftKey && SEL.last !== null ? ks.indexOf(SEL.last) : -1, b = ks.indexOf(k);
+  if(a >= 0) for(let i = Math.min(a,b); i <= Math.max(a,b); i++) SEL.m.set(ks[i], by.get(ks[i]).id);  // ⇧: todas las del medio, como se ven
+  else on ? SEL.m.set(k, r.id) : SEL.m.delete(k);
+  SEL.last = k; selPaint();
+}
+function selEvery(){ SEL.rows.forEach(r => SEL.m.set(selKey(r), r.id)); selPaint(); }
+function selBar(){
+  let el = $('selBar'); if(!el){ el = document.createElement('div'); el.id = 'selBar'; document.body.append(el); }
+  const n = SEL.m.size, show = !!selId() && (n > 0 || SEL.on);
+  el.classList.toggle('on', show); document.body.classList.toggle('sel-on', show); const t = $('tbl'); if(t) t.classList.toggle('picking', show);
+  if(!show){ el.innerHTML = ''; return; }
+  const shown = new Set(SEL.rows.map(selKey)), hid = [...SEL.m.keys()].filter(k => !shown.has(k)).length, pl = selPl(), rs = selRows();
+  const can = pl && tmCanTrim(pl), dz = rs.filter(r => r.deezer && r.deezer.url).length, every = SEL.rows.length && SEL.rows.every(r => SEL.m.has(selKey(r)));
+  el.innerHTML = `<span style="margin-right:6px"><b>${n}</b> ${n===1?'marcada':'marcadas'}${hid?` <span class="art">(${hid} no se ${hid===1?'ve':'ven'} con este filtro)</span>`:''}</span>
+    ${every ? '' : `<button onclick="selEvery()">Marcar ${S.q||SO.filter!=='all'&&pl?'las que se ven':'todas'} (${SEL.rows.length})</button>`}
+    ${pl ? `<button ${n&&can?'':'disabled'} title="${can?'':esc(tmWhy(pl))}" onclick="selMove()">Mover a otra playlist…</button><button ${n&&can?'':'disabled'} title="${can?'':esc(tmWhy(pl))}" onclick="selRemove()">Quitar…</button>`
+        : `<button ${dz?'':'disabled'} onclick="selLinks()">Copiar links de Deezer${dz?` (${dz})`:''}</button>`}
+    <button ${n?'':'disabled'} onclick="event.stopPropagation();const b=this.getBoundingClientRect();cmenuOpen(b.left,b.top-6,selMenu(),true)">Más…</button>
+    <button class="ghost ib" title="Desmarcar (Esc)" aria-label="Desmarcar" onclick="selClear()">${IC.x}</button>`;
+}
+// las que BrainOrder recuerda aunque borraste su archivo no salen por aquí (tienen su propia opción en el clic derecho)
+function selTrim(){ const rs = selRows(), ok = rs.filter(r => !r.kept); if(!ok.length) toast('Esas canciones se quitan una por una, con clic derecho.', true); return ok; }
+function selMove(){ const pl = selPl(), L = selTrim(); if(pl && L.length) tmMove(pl, L); }
+function selRemove(){ const pl = selPl(), L = selTrim(); if(pl && L.length) tmRemove(pl, L); }
+async function selCopy(lines, what){ const x = await api().copy_text(lines.join('\n')); toast(x.ok ? `Copiado: ${lines.length} ${lines.length===1?what[0]:what[1]}.` : esc(x.error), !x.ok); }
+function selLinks(){ const u = [...new Set(selRows().map(r => r.deezer && r.deezer.url).filter(Boolean))]; if(u.length) selCopy(u, ['link de Deezer','links de Deezer']); }
+function selMenu(){
+  const rs = selRows(), pl = selPl(), it = [['#', tmMany(rs.length)]];
+  const uniq = L => [...new Map(L.map(r => [r.source, r])).values()];
+  if(pl){
+    const can = tmCanTrim(pl), why = tmWhy(pl);
+    it.push(['➡️ Mover a otra playlist…', selMove, !can, can ? '' : why], [pl.liked ? '♡ Quitar de Me gusta…' : `${I.minus} Quitar de «${pl.name}»…`, selRemove, !can, can ? 'La música nunca se borra' : why], '-');
+    const own = uniq(rs.filter(r => r.source && (r.status==='ok' || r.status==='elsewhere')));
+    const go = (L, to) => bigMove(L.length, () => ctxMoveMany(pl, L.map(r => ({src: r.source, dest: to(r)}))));
+    const home = own.filter(r => r.dest_dir && dirOf(r.source) !== r.dest_dir), here = own.filter(r => pl.folder && dirOf(r.source) !== pl.folder);
+    if(home.length) it.push([`${I.folder} Mover ${tmMany(home.length,'archivo')} a su carpeta`, () => go(home, r => r.dest_dir), false, 'La carpeta de la primera playlist donde aparece cada una (según tu prioridad en Reglas)']);
+    if(here.length) it.push([`${I.folder} Mover ${tmMany(here.length,'archivo')} a la carpeta de «${pl.name}»`, () => go(here, () => pl.folder)]);
+    if(own.length) it.push([`${I.folder} Mover ${tmMany(own.length,'archivo')} a otra carpeta…`, async () => { const p = await api().pick_folder(S.settings.dest_root); if(p) go(own, () => p); }]);
+    const mk = uniq(rs.filter(r => r.source && !r.mik)), free = own.filter(r => !S.pinned.has(r.source)), pin = own.filter(r => S.pinned.has(r.source));
+    if(mk.length) it.push([`${I.keys} Mandar ${mk.length} a Mixed In Key`, async () => { MK.sel = new Set(mk.map(r => r.source)); await mikSend(); }]);
+    if(free.length) it.push([`${I.pin} Dejar ${free.length} ${free.length===1?'fija':'fijas'} donde ${free.length===1?'está':'están'}`, () => selPin(free, true), false, 'Reorganizar no las propone']);
+    if(pin.length) it.push([`${I.pin} Soltar ${pin.length}`, () => selPin(pin, false), false, 'Reorganizar las vuelve a proponer']);
+    it.push('-');
+  }
+  it.push([`${I.copy} Copiar los nombres`, () => selCopy(rs.map(tmLabel), ['nombre','nombres'])]);
+  const dz = rs.filter(r => r.deezer && r.deezer.url).length;
+  if(dz) it.push([`${I.copy} Copiar ${dz===1?'el link':dz+' links'} de Deezer`, selLinks, false, 'Uno por línea']);
+  return it;
+}
+async function selPin(L, on){
+  const p = L.map(r => r.source), res = on ? await api().pin(p) : await api().unpin(p);
+  S.pinned = new Set(res.pinned || []); selClear(); render();
+  toast(on ? `${p.length} ${p.length===1?'fijada':'fijadas'}: Reorganizar no las va a proponer.` : `Listo: Reorganizar vuelve a proponer ${p.length}.`);
+}
+const selRow = e => { const tr = e.target.closest && e.target.closest('#tbl tr[data-pos], #tbl tr[data-mid]'); return tr && !e.target.closest('a,button,select,.path,.chip,.gtag,input:not(.sc input)') ? tr : null; };
+document.addEventListener('mousedown', e => { if((e.shiftKey || e.metaKey || e.ctrlKey) && selRow(e)) e.preventDefault(); });  // que ⇧ + clic no pinte el texto
+document.addEventListener('click', e => {
+  const tr = selRow(e); if(!tr || e.button) return; const box = e.target.matches('.sc input');
+  if(box || e.metaKey || e.ctrlKey || e.shiftKey || SEL.on || SEL.m.size) selClick(tr, e, box);
+});
+document.addEventListener('keydown', e => {
+  if(!selId() || $('mbg').classList.contains('show') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName||'') && e.target.type !== 'checkbox') return;
+  if(e.key==='Escape' && (SEL.on || SEL.m.size) && !DG.on && !$('cmenu').classList.contains('show')) selClear();
+  if((e.metaKey||e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase()==='a' && SEL.rows.length){ e.preventDefault(); selEvery(); }
+}, true);
+// en las demás listas con casillas: ⇧ + clic marca (o desmarca) todas las del medio
+let CKL = null;
+document.addEventListener('click', e => {
+  const c = e.target; if(!c.matches || !c.matches('input[type=checkbox]') || c.closest('.sc')) return;
+  const td = c.closest('td'), tb = c.closest('table'); let box = tb;
+  if(!tb) for(box = c.parentElement; box && box !== document.body && box.querySelectorAll('input[type=checkbox]').length < 3;) box = box.parentElement;
+  if(!box || box === document.body || box.id === 'main' || box.id === 'modal'){ CKL = null; return; }
+  const all = [...box.querySelectorAll('input[type=checkbox]')].filter(x => !x.disabled && (!tb || (x.closest('td')||{}).cellIndex === (td||{}).cellIndex)), i = all.indexOf(c);
+  const sig = S.view + '|' + all.length + '|' + (td ? td.cellIndex : '');
+  if(e.shiftKey && CKL && CKL.sig === sig && CKL.i !== i){
+    const on = c.checked, a = Math.min(CKL.i, i), b = Math.max(CKL.i, i);
+    all.slice(a, b+1).forEach(x => { if(x !== c && x.checked !== on){ x.checked = on; x.dispatchEvent(new Event('change', {bubbles:true})); } });
+  }
+  CKL = {sig, i};
+}, true);
 // ---------- canciones repetidas DENTRO de una playlist (la misma canción dos o más veces) ----------
 // misma canción = mismo id, mismo ISRC, mismo archivo o mismo artista + título (sin tildes, mayúsculas ni «feat.»)
 const RPC = new WeakMap();
@@ -1956,7 +2086,14 @@ const tmCanTrim = p => !!p && !p.pending && (plCanTrim(p) || !!p.liked);
 const tmCanAdd = p => !!p && !p.pending && !p.ignored && (plCanMergeInto(p) || !!p.liked);
 const tmWhy = p => p.pending ? 'Analiza la playlist primero' : 'A esta playlist no se le pueden quitar canciones desde BrainOrder (no es tuya o su plataforma no lo deja)';
 const tmLabel = r => (r.artists && r.artists.length ? r.artists.join(', ') + ' - ' : '') + r.name;
-function tmFileNote(pl, r, B){
+const tmMany = (n, f='canción') => n===1 ? `1 ${f}` : `${n} ${f==='canción'?'canciones':f+'s'}`;
+function tmFileNote(pl, r, B, rs){
+  if(rs && rs.length > 1){
+    const set = new Set(rs), stay = new Set(pl.tracks.filter(t => t.source && !set.has(t)).map(t => t.source));
+    const k = new Set(rs.filter(x => x.source && pl.folder && dirOf(x.source)===pl.folder && !stay.has(x.source)).map(x => x.source)).size;
+    if(!k) return 'Ningún archivo cambia de carpeta.';
+    return `${tmMany(k,'archivo')} ${k===1?'sale':'salen'} de la carpeta de esta playlist: ${B ? `${k===1?'pasa':'pasan'} a la de «${esc(B.name)}» (si ya tiene su propia copia, la de aquí va a <code>_duplicados</code>)` : `${k===1?'va':'van'} a la de otra playlist que ${k===1?'lo':'los'} tenga o a <code>_Sin Playlist</code>`}. Los demás se quedan donde están.`;
+  }
   const inside = r.source && pl.folder && dirOf(r.source) === pl.folder;
   if(r.source && pl.tracks.some(t => t !== r && t.source === r.source))
     return `La canción está dos veces en «${esc(pl.name)}» con el mismo archivo: el archivo se queda donde está (la otra la sigue usando).`;
@@ -1965,14 +2102,15 @@ function tmFileNote(pl, r, B){
   return 'Su archivo sale de la carpeta de esta playlist: va a la de otra playlist que la tenga o a <code>_Sin Playlist</code>.';
 }
 function tmMove(pl, r){
+  const rs = Array.isArray(r) ? r : [r]; r = rs[0]; const ids = new Set(rs.map(x => x.id)), N = rs.length;
   if(!tmCanTrim(pl)){ toast(esc(tmWhy(pl)), true); return; }
   const opts = S.analysis.map((p,j)=>[p,j]).filter(([p]) => p !== pl && tmCanAdd(p))
-    .map(([p,j]) => [p, j, (p.tracks.some(t => t.id===r.id) ? 'ya la tiene · ' : '') + (p.liked ? 'Me gusta' : p.source==='carpetas' ? 'carpeta' : (p.tracks.length + (p.tracks.length===1 ? ' canción' : ' canciones')))]);
+    .map(([p,j]) => [p, j, (k => !k ? '' : N===1 ? 'ya la tiene · ' : `ya tiene ${k} · `)(new Set(p.tracks.filter(t => ids.has(t.id)).map(t => t.id)).size) + (p.liked ? 'Me gusta' : p.source==='carpetas' ? 'carpeta' : (p.tracks.length + (p.tracks.length===1 ? ' canción' : ' canciones')))]);
   if(!opts.length){ toast('No hay otra playlist donde ponerla: tiene que ser una playlist tuya de Spotify o de una carpeta.', true); return; }
-  TM = {pid: pl.id, pos: r.pos, nw: false};
+  TM = {pid: pl.id, poss: rs.map(x => x.pos), ids: rs.map(x => x.id), nw: false};
   const dj = plDjNames(), spOn = !!S.connected, spPaused = !!(S.spPause && S.spPause*1000 > Date.now());
-  modal(`<h3>➡️ Mover «${esc(tmLabel(r))}» a…</h3>
-    <div class="art">Sale de <b>«${esc(pl.name)}»</b> y entra al final de la que elijas (si ya la tiene, solo sale de «${esc(pl.name)}»). Escribe para buscar; Enter o doble clic para moverla.</div>
+  modal(`<h3>➡️ Mover ${N>1?tmMany(N):`«${esc(tmLabel(r))}»`} a…</h3>
+    <div class="art">${N>1?'Salen':'Sale'} de <b>«${esc(pl.name)}»</b> y ${N>1?'entran':'entra'} al final de la que elijas (${N>1?'las que ya tenga solo salen':'si ya la tiene, solo sale'} de «${esc(pl.name)}»). Escribe para buscar; Enter o doble clic para ${N>1?'moverlas':'moverla'}.</div>
     ${plPicker('tmTo', opts, null, () => tmMoveGo(), () => tmInfo())}
     <div style="margin-top:8px"><a class="lnk" id="tmNewLnk" onclick="tmNewToggle(true)">${I.plus} Crear una playlist nueva…</a></div>
     <div id="tmNewBox" class="box" style="display:none;margin-top:6px;line-height:1.6">
@@ -1996,75 +2134,93 @@ function tmNewToggle(on){
   else { tmInfo(); if(q) q.focus(); }
 }
 function tmNewInfo(){
-  const [A, r] = tmCtx(), el = $('tmNewInfo'), go = $('tmGo'); if(!el || !A || !r) return;
+  const [A, r, rs] = tmCtx(), el = $('tmNewInfo'), go = $('tmGo'); if(!el || !A || !r) return;
   const name = ($('tmNewName').value||'').trim(), sp = $('tmNewSp') && $('tmNewSp').checked;
   const same = name && (S.analysis||[]).find(p => !p.liked && p.name.trim().toLowerCase() === name.toLowerCase());
   const inside = r.source && A.folder && dirOf(r.source) === A.folder;
   el.innerHTML = !name ? 'Escribe el nombre.'
     : same ? `Ya tienes una que se llama «${esc(same.name)}»: va a esa (nunca dos con el mismo nombre).`
     : (sp ? 'Se crea en BrainOrder y en Spotify (privada), con su carpeta. ' : 'Se crea solo en BrainOrder, como playlist de carpeta. ')
-      + `La canción sale de «${esc(A.name)}» y entra en la nueva` + (inside ? '; su archivo pasa a la carpeta de la nueva.' : '.')
-      + (!sp && !r.source ? `<br><span style="color:var(--org)">No tienes el archivo de esta canción: para crearla solo en BrainOrder hace falta. Marca «También en Spotify».</span>` : '');
+      + (rs.length>1 ? `Las ${rs.length} canciones salen de «${esc(A.name)}» y entran en la nueva.` : `La canción sale de «${esc(A.name)}» y entra en la nueva` + (inside ? '; su archivo pasa a la carpeta de la nueva.' : '.'))
+      + (rs.length>1 ? (!sp && rs.some(x=>!x.source) ? `<br><span style="color:var(--org)">${tmMany(rs.filter(x=>!x.source).length)} sin archivo se ${rs.filter(x=>!x.source).length===1?'queda':'quedan'} en «${esc(A.name)}»: para ${rs.filter(x=>!x.source).length===1?'moverla':'moverlas'} también, marca «También en Spotify».</span>` : '') : !sp && !r.source ? `<br><span style="color:var(--org)">No tienes el archivo de esta canción: para crearla solo en BrainOrder hace falta. Marca «También en Spotify».</span>` : '');
   if(go){ go.textContent = name ? (same ? `Mover a «${same.name}»` : `Crear «${name}» y mover`) : 'Crear y mover'; go.disabled = !name; }
 }
-function tmCtx(){ const A = (S.analysis||[]).find(p => p.id===TM.pid); return [A, A && A.tracks.find(t => t.pos===TM.pos)]; }
+function tmCtx(){  // si la playlist cambió mientras elegías (otra canción en ese lugar), no se toca nada
+  const A = (S.analysis||[]).find(p => p.id===TM.pid), at = new Map(A ? A.tracks.map(t => [t.pos, t]) : []);
+  const rs = (TM.poss||[]).map((p,k) => { const t = at.get(p); return t && t.id===TM.ids[k] ? t : null; });
+  return rs.length && rs.every(Boolean) ? [A, rs[0], rs] : [A, null, []]; }
 function tmInfo(){
-  const el = $('tmInfo'), [A, r] = tmCtx(), B = $('tmTo') && S.analysis[+$('tmTo').value]; if(!el || !A || !r || !B) return;
+  const el = $('tmInfo'), [A, r, rs] = tmCtx(), B = $('tmTo') && S.analysis[+$('tmTo').value]; if(!el || !A || !r || !B) return;
   const has = B.tracks.some(t => t.id===r.id), PA = plPlace(A), PB = plPlace(B);
-  const noFile = B.source==='carpetas' && !r.source;
+  const noFile = B.source==='carpetas' && !r.source, go = $('tmGo');
+  if(rs.length > 1){
+    const bids = new Set(B.tracks.map(t => t.id)), nf = B.source==='carpetas' ? rs.filter(x => !x.source).length : 0, mv = nf ? rs.filter(x => x.source) : rs, hv = mv.filter(x => bids.has(x.id)).length;
+    el.innerHTML = `<div class="box" style="line-height:1.6;margin-top:8px">
+      • ${mv.length-hv ? `${tmMany(mv.length-hv)} ${mv.length-hv===1?'entra':'entran'} al final de <b>«${esc(B.name)}»</b>${PB.edit?' (también en '+esc(PB.label)+')':''}.` : `«${esc(B.name)}» ya las tiene todas.`}${hv && mv.length-hv ? ` ${hv} ya ${hv===1?'estaba':'estaban'}: no se ${hv===1?'repite':'repiten'}.` : ''}<br>
+      • ${mv.length===1?'Sale':'Salen'} de <b>«${esc(A.name)}»</b>${PA.edit?' (también en '+esc(PA.label)+')':''}.<br>
+      • ${tmFileNote(A, mv[0]||r, B, mv.length>1?mv:null)} Nunca se borra música; se puede deshacer en Historial.</div>
+      ${nf ? `<div class="art" style="color:var(--org);margin-top:6px">${tmMany(nf)} sin archivo se ${nf===1?'queda':'quedan'} en «${esc(A.name)}»: «${esc(B.name)}» es de carpeta y solo recibe las que tienes.</div>` : ''}`;
+    if(go){ go.textContent = `Mover ${mv.length} a «${B.name}»`; go.disabled = !mv.length; } return;
+  }
   el.innerHTML = `<div class="box" style="line-height:1.6;margin-top:8px">
     • ${has ? `«${esc(B.name)}» ya la tiene: no se repite.` : `Entra al final de <b>«${esc(B.name)}»</b>${PB.edit?' (también en '+esc(PB.label)+')':''}.`}<br>
     • Sale de <b>«${esc(A.name)}»</b>${PA.edit?' (también en '+esc(PA.label)+')':''}.<br>
     • ${tmFileNote(A, r, B)} Nunca se borra música; se puede deshacer en Historial.</div>
     ${noFile ? `<div class="art" style="color:var(--org);margin-top:6px">«${esc(B.name)}» es una playlist de carpeta y no tienes el archivo de esta canción: no puede entrar ahí (solo saldría de «${esc(A.name)}»).</div>` : ''}`;
-  const go = $('tmGo'); if(go) go.textContent = `Mover a «${B.name}»`;
+  if(go){ go.textContent = `Mover a «${B.name}»`; go.disabled = false; }
 }
 async function tmMoveGo(){
-  const [A, r] = tmCtx(), B = $('tmTo') && S.analysis[+$('tmTo').value];
-  if(!A || !r){ closeModal(); toast('Esa canción cambió: vuelve a analizar la playlist.', true); return; }
+  const [A, r, rs] = tmCtx(), B = $('tmTo') && S.analysis[+$('tmTo').value];
+  if(!A || !r){ closeModal(); toast('La playlist cambió mientras elegías: vuelve a marcar las canciones.', true); return; }
+  // varias a una playlist de carpeta: las que no tienen archivo no pueden entrar, así que no salen de aquí
+  const go = only => rs.length > 1 && only ? rs.filter(x => x.source) : rs, what = L => L.length>1 ? tmMany(L.length) : `«${esc((L[0]||r).name)}»`;
   if(TM.nw){
     const name = ($('tmNewName').value||'').trim(), sp = !!($('tmNewSp') && $('tmNewSp').checked);
     if(!name){ toast('Escribe el nombre de la playlist nueva.', true); return; }
     const dj = $('tmDj') && $('tmDj').checked;
-    closeModal(); toast(`Creando «${esc(name)}» y moviendo «${esc(r.name)}»…`);
-    await tmDone(await api().playlist_tracks_move(A.id, [r.pos], null, {name, spotify: sp}), dj);
+    const same = S.analysis.find(p => !p.liked && p.name.trim().toLowerCase() === name.toLowerCase()), L = go(same ? same.source==='carpetas' : !sp);
+    if(!L.length){ toast('Ninguna de las marcadas tiene archivo: marca «También en Spotify».', true); return; }
+    closeModal(); toast(`Creando «${esc(name)}» y moviendo ${what(L)}…`);
+    await tmDone(await api().playlist_tracks_move(A.id, L.map(x => x.pos), null, {name, spotify: sp}), dj);
     return;
   }
   if(!B){ toast('Elige la playlist.', true); return; }
   const dj = $('tmDj') && $('tmDj').checked;
-  closeModal(); toast(`Moviendo «${esc(r.name)}» a «${esc(B.name)}»…`);
-  const res = await api().playlist_tracks_move(A.id, [r.pos], B.id);
+  const L = go(B.source==='carpetas'); if(!L.length) return;
+  closeModal(); toast(`Moviendo ${what(L)} a «${esc(B.name)}»…`);
+  const res = await api().playlist_tracks_move(A.id, L.map(x => x.pos), B.id);
   await tmDone(res, dj);
 }
 function tmRemove(pl, r){
   if(!tmCanTrim(pl)){ toast(esc(tmWhy(pl)), true); return; }
-  TM = {pid: pl.id, pos: r.pos};
+  const rs = Array.isArray(r) ? r : [r], N = rs.length; r = rs[0];
+  TM = {pid: pl.id, poss: rs.map(x => x.pos), ids: rs.map(x => x.id)};
   const P = plPlace(pl), dj = plDjNames();
   modal(`<h3>${pl.liked ? '♡ Quitar de Me gusta' : `${I.minus} Quitar de «${esc(pl.name)}»`}</h3>
-    <div style="margin:2px 0 6px"><b>${esc(tmLabel(r))}</b></div>
+    <div style="margin:2px 0 6px"><b>${N>1 ? tmMany(N) : esc(tmLabel(r))}</b>${N>1?`<div class="art" style="max-height:120px;overflow:auto">${rs.slice(0,100).map(x=>esc(tmLabel(x))).join('<br>')}${N>100?`<br>y ${N-100} más`:''}</div>`:''}</div>
     <div class="box" style="line-height:1.6">
-      • Sale de <b>«${esc(pl.name)}»</b> en BrainOrder${P.edit?', '+esc(P.label):''}${dj.length?' y '+dj.map(esc).join(', '):''}.<br>
-      • ${tmFileNote(pl, r, null)} Nunca se borra música; se puede deshacer en Historial.</div>
+      • ${N>1?'Salen':'Sale'} de <b>«${esc(pl.name)}»</b> en BrainOrder${P.edit?', '+esc(P.label):''}${dj.length?' y '+dj.map(esc).join(', '):''}.<br>
+      • ${tmFileNote(pl, r, null, rs)} Nunca se borra música; se puede deshacer en Historial.</div>
     ${dj.length?`<label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="tmDj" checked> Actualizar ya la playlist en ${dj.map(esc).join(', ')}</label>`:''}
-    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" id="tmGo" style="background:var(--miss);border-color:var(--miss);color:#fff" onclick="tmRemoveGo()">Quitar</button></div>`);
+    <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" id="tmGo" style="background:var(--miss);border-color:var(--miss);color:#fff" onclick="tmRemoveGo()">Quitar${N>1?' '+N:''}</button></div>`);
   setTimeout(() => { const b = $('tmGo'); if(b) b.focus(); }, 30);
 }
 async function tmRemoveGo(){
-  const [A, r] = tmCtx();
-  if(!A || !r){ closeModal(); toast('Esa canción cambió: vuelve a analizar la playlist.', true); return; }
+  const [A, r, rs] = tmCtx();
+  if(!A || !r){ closeModal(); toast('La playlist cambió mientras elegías: vuelve a marcar las canciones.', true); return; }
   const dj = $('tmDj') && $('tmDj').checked;
-  closeModal(); toast(`Quitando «${esc(r.name)}» de «${esc(A.name)}»…`);
-  const res = await api().playlist_tracks_move(A.id, [r.pos], null);
+  closeModal(); toast(`Quitando ${rs.length>1 ? tmMany(rs.length) : `«${esc(r.name)}»`} de «${esc(A.name)}»…`);
+  const res = await api().playlist_tracks_move(A.id, rs.map(x => x.pos), null);
   await tmDone(res, dj);
 }
 async function tmDone(res, dj){
   if(!res.ok){ taskErr(res); return; }
-  await applyAnalysis(res); if(res.index!==null && res.index!==undefined) S.view = 'pl:' + res.index; render(); loadHist();
-  const x = res.result, f = x.files || {}, song = x.song ? `«${esc(x.song)}»` : `${x.count} canciones`;
+  selClear(); await applyAnalysis(res); if(res.index!==null && res.index!==undefined) S.view = 'pl:' + res.index; render(); loadHist();
+  const x = res.result, pl_ = x.count > 1, f = x.files || {}, song = x.song ? `«${esc(x.song)}»` : `${x.count} canciones`;
   let msg = x.into && x.created
-    ? `${I.ok} Playlist nueva <b>«${esc(x.into)}»</b> creada${(x.spotify||{}).state ? ' (también en Spotify)' : ''} y ${song} pasó ahí desde «${esc(x.name)}».`
+    ? `${I.ok} Playlist nueva <b>«${esc(x.into)}»</b> creada${(x.spotify||{}).state ? ' (también en Spotify)' : ''} y ${song} ${pl_?'pasaron':'pasó'} ahí desde «${esc(x.name)}».`
     : x.into
-    ? (x.added ? `${I.ok} ${song} pasó de «${esc(x.name)}» a <b>«${esc(x.into)}»</b>.` : `${I.ok} ${song} salió de «${esc(x.name)}» (<b>«${esc(x.into)}»</b> ya la tenía).`)
+    ? (x.added ? `${I.ok} ${song} ${pl_?'pasaron':'pasó'} de «${esc(x.name)}» a <b>«${esc(x.into)}»</b>${pl_ && x.already ? ` (${x.already} ya ${x.already===1?'estaba':'estaban'})` : ''}.` : `${I.ok} ${song} ${pl_?'salieron':'salió'} de «${esc(x.name)}» (<b>«${esc(x.into)}»</b> ya ${pl_?'las':'la'} tenía).`)
     : `${I.ok} ${song} ya no est${x.count>1?'án':'á'} en <b>«${esc(x.name)}»</b>.`;
   if(f.moved) msg += `<br>${I.folder} ${f.home ? `Archivo a <code>${esc(short(f.to))}</code>` : ''}${f.home && f.dup ? ' · ' : ''}${f.dup ? `copia repetida a <code>${esc(short(f.dup_dir))}</code>` : ''}.` + undoLink(f);
   if(f.kept) msg += `<br><span class="art">Su archivo se quedó donde estaba (otra versión o chocaba por nombre).</span>`;
@@ -2108,6 +2264,17 @@ async function ctxMove(pl, r, dest){
   for(const w of (x.dj_warnings||[])) msg += `<br><span style="color:var(--org)">${esc(w)}</span>`;
   msg += undoLink(x); loadHist();
   toast(msg, !x.moved);
+}
+async function ctxMoveMany(pl, items){
+  toast(`Moviendo ${tmMany(items.length,'archivo')}…`);
+  const res = await api().relocate(pl.id, items, [], false);
+  if(!res.ok){ taskErr(res); return; }
+  selClear(); await applyAnalysis(res); S.pinned = new Set(res.pinned || []); render(); loadHist();
+  const x = res.result;
+  toast((x.moved ? `${I.ok} ${tmMany(x.moved,'archivo')} en su lugar nuevo.` : 'No se movió ningún archivo.')
+    + (x.skipped.length ? `<br><span style="color:var(--org)">${x.skipped.length} no se ${x.skipped.length===1?'movió':'movieron'}: ${x.skipped.slice(0,3).map(s=>esc((s.file?s.file+': ':'')+s.why)).join('; ')}${x.skipped.length>3?'…':''}</span>` : '')
+    + (x.rekordbox ? `<br>Rekordbox: rutas corregidas (respaldo ${esc(x.backup)}).` : '')
+    + (x.dj_warnings||[]).map(w=>`<br><span style="color:var(--org)">${esc(w)}</span>`).join('') + undoLink(x), !x.moved);
 }
 async function ctxMovePick(pl, r){
   const p = await api().pick_folder(r.dest_dir || S.settings.dest_root);
@@ -2316,11 +2483,11 @@ async function groupsApply(ok){
   if(r.analysis) setAnalysis(r.analysis); if(r.pl_groups){ S.plGroups = r.pl_groups; paintPlNav(); }
   const x = r.result || {}, rb = x.rekordbox || {}, d = x.disk || {}, msg = [];
   if(rb.moved) msg.push(`${I.tag} ${rb.moved} playlist(s) en la carpeta de su grupo en Rekordbox${rb.folders_removed?` (${rb.folders_removed} carpeta(s) vacía(s) quitada(s))`:''}`);
-  if(d.held) msg.push(`${I.folder} ${d.held} archivo(s) por mudar: no se movieron sin preguntarte`);
+  if(d.held) msg.push(`${I.folder} <b>Falta mudar ${d.held} archivos</b> en tu disco${(d.names||[]).length?` (${d.names.slice(0,3).map(esc).join(', ')}${d.playlists>3?'…':''})`:''}, a la carpeta nueva de su playlist. Son muchos: no los muevo sin tu permiso. <a class="lnk" onclick="groupsApply(true)">Mudarlos ahora</a>`);
   if(d.moved) msg.push(`${I.folder} ${d.moved} archivo(s) mudado(s) a la carpeta de su grupo`);
   if(d.cleaned) msg.push(`${I.broom} ${d.cleaned} carpeta(s) vacía(s) quitada(s) de tu carpeta de playlists`);
   if(d.dups) msg.push(`${I.folder} ${d.dups} repetida(s) por nombre a _duplicados (en Rekordbox se unieron a la que se queda)`);
-  if(x.dj && Object.keys(x.dj).length) msg.push(`${I.sliders} También en ${Object.keys(x.dj).map(esc).join(', ')}`);
+  if(x.dj && Object.keys(x.dj).length) msg.push(`${I.sliders} Las carpetas de playlists ya están al día en ${Object.keys(x.dj).map(esc).join(', ')}`);
   if((x.dj_waiting||[]).length) msg.push(`${I.clock} ${x.dj_waiting.map(esc).join(', ')} está abierto: se acomoda al Organizar con el programa cerrado`);
   if((x.dj_errors||[]).length) msg.push(`<span style="color:var(--org)">${x.dj_errors.map(esc).join('<br>')}</span>`);
   if(x.waiting || r.pending) msg.push(I.clock+' Rekordbox está abierto: lo que falta se hace solo cuando lo cierres');
@@ -2684,13 +2851,13 @@ function moreRows(total, cols){
     <button class="ghost" onclick="LIM.n=${total};renderTable()">Mostrar todas</button></td></tr>`;
 }
 function renderTable(){
-  const t = $('tbl'); if(!t) return;
+  const t = $('tbl'); selSync(); if(!t) return;
   let html='';
   if(S.view==='missing'){
     const rows = tsRows('missing', missingUnique().filter(match));
     if(!rows.length){ t.innerHTML = `<div class="empty"><h3>No te falta nada</h3></div>`; return; }
-    html = `<table data-ts="missing"><tr><th>#</th><th>Canción</th><th>Irían en</th><th></th></tr>` + limRows(rows).map((r,i)=>`<tr data-mid="${esc(r.id)}">
-      <td class="mono" style="color:var(--mute)">${i+1}</td>
+    SEL.rows = rows; html = `<div style="display:flex;justify-content:flex-end;margin-bottom:8px">${selBtn()}</div><table data-ts="missing"><tr><th>#</th><th>Canción</th><th>Irían en</th><th></th></tr>` + limRows(rows).map((r,i)=>`<tr data-mid="${esc(r.id)}"${selCls(r)}>
+      ${selTd(r, i+1)}
       <td><div style="display:flex;align-items:flex-start">${pvBtn(r)}<div><div>${esc(r.name)}</div><div class="art">${esc(r.artists.join(', '))}</div></div></div></td>
       <td><span class="chip" onclick="reveal(${jsq(r.dest_dir)})" title="${esc(short(r.dest_dir))}">${I.folder} ${esc(r.home_name)}</span>${r.pls.filter(p=>p.name!==r.home_name).map(p=>`<span class="chip" style="opacity:.7">♫ ${esc(p.name)}</span>`).join('')}</td>
       <td style="white-space:nowrap">${links(r)}</td></tr>`).join('') + moreRows(rows.length, 4) + `</table>`;
@@ -2732,6 +2899,7 @@ function renderTable(){
     if(SO.filter!=='rep') rows = rows.slice().sort((a,b)=>{ const x=key(a, ds), y=key(b, ds);
       if(nil(x) !== nil(y)) return nil(x) ? 1 : -1;  // lo vacío siempre al final
       return ((x<y?-1:x>y?1:0) || a.pos-b.pos) * SO.dir; });
+    SEL.rows = rows;
     const chip = (k,t) => cnt[k]||k==='all' ? `<button class="chipf ${SO.filter===k?'on':''} ${k}" onclick="SO.filter='${k}';renderTable()">${t} <span class="mono">${cnt[k]}</span></button>` : '';
     const CW = PREF.col_w || {}, cw = c => CW[c] ? `style="width:${CW[c]}px"` : '', rz = c => `<span class="colrs" title="Arrastra para cambiar el ancho · doble clic: como venía" onmousedown="colDrag(event,'${c}')" onclick="event.stopPropagation()" ondblclick="colReset(event,'${c}')"></span>`;
     const th = (c,t,extra='') => `<th data-col="${c}" ${cw(c)} class="sortable ${SO.col===c?'on':''}" onclick="sortBy('${c}')" ${extra}>${t}${SO.col===c?(SO.dir>0?' ▲':' ▼'):''}${rz(c)}</th>`;
@@ -2744,17 +2912,17 @@ function renderTable(){
     html = rpBanner(pl, +S.view.split(':')[1]) + `<div class="chips">${chip('all','Todas')}${chip('missing','Falta')}${chip('inbox','En descargas')}${chip('elsewhere','En otra carpeta')}${chip('here','Aquí')}${cnt.nomik?`<span style="width:1px;background:var(--line);margin:0 4px"></span>${chip('nomik','Sin Mixed In Key')}`:''}${cnt.rep?chip('rep',I.copy+' Repetidas'):''}
         <span style="margin-left:auto;display:flex;gap:6px;align-items:center"><span class="art">Ordenar por</span>
         <select onchange="tcSort(this.value)" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:inherit;font-size:var(--t-xs)">${TC_SORTS.map(([v,t])=>`<option value="${v}" ${v===SO.col?'selected':''}>${t}</option>`).join('')}</select>
-        <button class="ghost" style="font-size:var(--t-xs);padding:3px 8px" onclick="tcPick()" title="Elegir qué columnas ver (como en Apple Music: Opciones de visualización)">${I.list} Columnas</button></span></div>
+        <button class="ghost" style="font-size:var(--t-xs);padding:3px 8px" onclick="tcPick()" title="Elegir qué columnas ver (como en Apple Music: Opciones de visualización)">${I.list} Columnas</button>${selBtn()}</span></div>
       ${need && TD.loading ? '<div class="art" style="margin:4px 0">Leyendo datos de tus archivos (género, año, bitrate…). La primera vez tarda un poco; después es al instante.</div>' : ''}
-      <table class="trk ${Object.keys(CW).length?'fixed':''}"><tr>${th('pos','#')}<th data-col="song" ${cw('song')} class="sortable ${SO.col==='name'||SO.col==='artist'?'on':''}">${rz('song')}<span onclick="sortBy('name')" title="Ordenar por nombre de la canción">Canción${SO.col==='name'?(SO.dir>0?' ▲':' ▼'):''}</span> <span class="art">·</span> <span onclick="sortBy('artist')" title="Ordenar por artista (A–Z)">Artista${SO.col==='artist'?(SO.dir>0?' ▲':' ▼'):''}</span></th>${vis.map(c => th(c, c==='status'?'Estado':c==='file'?'Archivo':TC[c].t)).join('')}</tr>` + (rows.length? limRows(rows).map(r=>`<tr data-pos="${r.pos}" ${r.source?'data-src="1"':''}>
-      <td class="mono" style="color:var(--mute)">${r.pos+1}</td>
+      <table class="trk ${Object.keys(CW).length?'fixed':''}"><tr>${th('pos','#')}<th data-col="song" ${cw('song')} class="sortable ${SO.col==='name'||SO.col==='artist'?'on':''}">${rz('song')}<span onclick="sortBy('name')" title="Ordenar por nombre de la canción">Canción${SO.col==='name'?(SO.dir>0?' ▲':' ▼'):''}</span> <span class="art">·</span> <span onclick="sortBy('artist')" title="Ordenar por artista (A–Z)">Artista${SO.col==='artist'?(SO.dir>0?' ▲':' ▼'):''}</span></th>${vis.map(c => th(c, c==='status'?'Estado':c==='file'?'Archivo':TC[c].t)).join('')}</tr>` + (rows.length? limRows(rows).map(r=>`<tr data-pos="${r.pos}"${selCls(r)} ${r.source?'data-src="1"':''}>
+      ${selTd(r, r.pos+1)}
       <td><div style="display:flex;align-items:flex-start">${pvBtn(r)}<div><div>${esc(r.name)}${rpTag(r)}</div><div class="art">${esc(r.artists.join(', '))}</div></div></div></td>
       ${vis.map(c => cellOf(c, r)).join('')}</tr>`).join('') + moreRows(rows.length, ncol)
       : `<tr><td colspan="${ncol}" class="art" style="padding:24px;text-align:center">Ninguna canción con ese filtro.</td></tr>`) + `</table>`
-      + `<div class="art" style="margin-top:8px">Clic derecho en una canción: moverla a otra carpeta, fijarla, mostrarla en ${S.win?'el Explorador':'Finder'}… · Clic en el título de una columna para ordenar por ella.</div>`
+      + `<div class="art" style="margin-top:8px">Clic derecho en una canción: moverla a otra carpeta, fijarla, mostrarla en ${S.win?'el Explorador':'Finder'}… · Marca varias con <b>Seleccionar</b>, con ${S.win?'Ctrl':'⌘'} + clic o, seguidas, con ⇧ + clic · Clic en el título de una columna para ordenar por ella.</div>`
       + `<div class="art" style="margin-top:8px">Key y energía salen de las etiquetas que deja Mixed In Key (Camelot). <sup>*</sup> = key de otro programa. Escribe <b>8A</b> en el buscador para ver solo esa key.</div>`;
   }
-  t.innerHTML = html;
+  t.innerHTML = html; selBar();
 }
 
 function foreignView(){
@@ -5039,16 +5207,18 @@ let NC = {items:null, pick:{}};
 async function ncLoad(){ try{ const r = await api().name_conflicts(); NC.items = r.ok ? r.items : null; }catch(e){ NC.items = null; } if(S.view==='dups') render(); }
 function ncBox(){
   const L = NC.items||[]; if(!L.length) return '';
-  const side = (x,t) => `<div style="flex:1;min-width:220px"><div class="art">${t}</div>${x.fname?`<div style="overflow-wrap:anywhere">${esc(x.fname)}</div>`:''}<b class="mono">${x.seconds?mmss(x.seconds):'duración desconocida'}</b> <span class="art">${esc(x.ext.toUpperCase())} · ${mb(x.size)}</span><div class="art" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis" onclick="reveal(${jsq(x.path)})">${I.folder} ${esc(x.folder)}</div></div>`;
-  return `<div class="box warn" style="margin-bottom:14px"><b>${L.length}</b> con el mismo nombre, o que parecen la misma canción, y distinta duración. No moví ninguna: elige qué hacer.
+  const side = (x,t,i) => `<div style="flex:1;min-width:220px;display:flex;align-items:flex-start">${pvBtn({source:x.path, id:'nc'+i, name:base(x.path), artists:[]})}<div style="min-width:0"><div class="art">${t}</div>${x.fname?`<div style="overflow-wrap:anywhere">${esc(x.fname)}</div>`:''}<b class="mono">${x.seconds?mmss(x.seconds):'duración desconocida'}</b> <span class="art">${esc(x.ext.toUpperCase())} · ${mb(x.size)}</span><div class="art" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis" onclick="reveal(${jsq(x.path)})">${I.folder} ${esc(x.folder)}</div></div></div>`;
+  return `<div class="box warn" style="margin-bottom:14px"><b>${L.length}</b> con el mismo nombre, o que parecen la misma canción, y distinta duración. No moví ninguna: escúchalas y elige qué hacer.
+      <div class="art" style="margin-top:4px">Dale ${IC.play.replace('<svg ','<svg style="width:11px;height:11px;vertical-align:-1px" ')} a una y después a la otra: sigue en el mismo segundo, para comparar.</div>
     <div style="max-height:420px;overflow:auto;margin-top:10px">${L.slice(0,200).map((c,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><b>${esc(c.name)}</b>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">${side({...c.other, fname: base(c.other.path).toLowerCase()!==c.name.toLowerCase() ? base(c.other.path) : ''},'La que ya está')}${side(c.src,'La que llega')}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${[['other','Dejar la que ya está'],['src','Dejar la que llega'],['both','Son versiones distintas: las dos']].map(([k,t])=>`<button class="${NC.pick[c.src.path]===k?'pick on':'ghost'}" onclick="ncPick(${i},'${k}')">${t}</button>`).join('')}</div></div>`).join('')}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">${side({...c.other, fname: base(c.other.path).toLowerCase()!==c.name.toLowerCase() ? base(c.other.path) : ''},'La que ya está',i)}${side(c.src,'La que llega',i)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${[['other','Dejar la que ya está'],['src','Dejar la que llega'],['both','Son versiones distintas: las dos']].map(([k,t])=>`<button class="${NC.pick[c.src.path]===k?'pick on':'pick'}" onclick="ncPick(${i},'${k}')">${t}</button>`).join('')}</div></div>`).join('')}</div>
     <div class="actions"><button class="warn" ${running('name_resolve')||!Object.keys(NC.pick).length?'disabled':''} onclick="ncGo()">Aplicar ${Object.keys(NC.pick).length||''}</button></div>
     <div class="art">La que no se queda va a _duplicados y se puede deshacer en Historial.</div></div>`;
 }
 function ncPick(i,k){ const p = NC.items[i].src.path; if(NC.pick[p]===k) delete NC.pick[p]; else NC.pick[p]=k; render(); }
 async function ncGo(){
+  if(PV.key && /\|nc\d+$/.test(PV.key)) pvClose();  // la que suena puede cambiar de carpeta
   const r = await api().name_resolve(Object.entries(NC.pick).map(([src,d])=>({src, do:d}))); if(!r.ok){ taskErr(r); return; }
   NC.pick = {}; await applyAnalysis(r); loadHist(); await ncLoad(); render();
   const x = r.result, n = x.both + x.other + x.src;
@@ -5058,7 +5228,7 @@ async function ncGo(){
 function bigMove(n, go){
   if(!(n > 50)) return go();
   bigMove.go = go;
-  modal(`<h3>Se van a mudar ${n} archivos</h3><p>Pasan a la carpeta que les toca según tus grupos y tu prioridad. Rekordbox y tus otros programas quedan apuntando al lugar nuevo, y se puede deshacer en <b>Historial</b>.</p>
+  modal(`<h3>¿Mudar ${n} archivos a su carpeta?</h3><p>Cambiaste la carpeta (el grupo) o la prioridad de alguna playlist, y su música sigue en la carpeta de antes. Pasa a la que le toca ahora; no se borra ni se copia nada. Rekordbox y tus otros programas quedan apuntando al lugar nuevo, y se puede deshacer en <b>Historial</b>.</p>
     <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="warn" onclick="closeModal();bigMove.go()">Mudar ${n} archivos</button></div>`);
 }
 function rlFmt(k,d){ const o=RL.r.format_order, j=k+d; [o[k],o[j]]=[o[j],o[k]]; rlDirty(); render(); }
@@ -5253,6 +5423,7 @@ async function organize(){
   if(skipped.length) msg += `<br><span style="color:var(--org)">En Rekordbox no toqué ${skipped.map(esc).join(', ')}: tienen cambios tuyos.</span> <a class="lnk" onclick="show('rbchg')">Revisar</a>`;
   msg += undoLink(r); loadHist(); rbLoad();
   toast(msg, Object.values(r.dj||{}).some(x=>x.error));
+  rbHeldAsk(r.dj);
 }
 // programas de DJ que se actualizan al organizar (los activos en Conexiones)
 function djChecks(st, plName){
@@ -5263,6 +5434,22 @@ function djChecks(st, plName){
     on.map(([k,x])=>`<label style="display:flex;gap:10px;align-items:center;margin:4px 0;cursor:pointer">
       <input type="checkbox" class="djchk" data-k="${k}" ${x.running?'':'checked'}> <span>${esc(x.label)}${k==='m3u'?` <span class="art">→ ${esc(short(x.folder||''))}</span>`:''}</span>
       ${x.running?`<span style="color:var(--org)">${I.alert} está abierto: ciérralo o no se aplicará</span>`:''}</label>`).join('');
+}
+// Organizar iba a quitar muchas canciones de Rekordbox: no las quitó y pregunta (2.66.3)
+function rbHeldAsk(dj){
+  const L = (((dj||{}).rekordbox||{}).stats||{}).held || []; if(!L.length) return;
+  const n = L.reduce((a,x)=>a+x.count, 0);
+  modal(`<h3>${n} canciones ya no están en ${L.length===1?'su playlist':'sus playlists'}</h3>
+    <p>Están en Rekordbox, pero no en la misma playlist de BrainOrder. Son muchas para quitarlas sin preguntarte, así que <b>las dejé en Rekordbox</b>.</p>
+    <div class="box">${L.slice(0,12).map(x=>`<div style="display:flex;gap:12px"><span style="flex:1">${esc(x.name)}</span><b class="mono">${x.count}</b></div>`).join('')}${L.length>12?`<div class="art">y ${L.length-12} playlists más</div>`:''}</div>
+    <p class="art">Suelen ser canciones que solo tienes como archivo y Spotify no encontró. Si las conservas, vuelven a su playlist en BrainOrder y tus programas de DJ; tu playlist de Spotify no cambia.</p>
+    <div class="actions"><button onclick="closeModal()">Decidir después</button><button onclick="rbHeldGo(false)">Quitarlas de Rekordbox</button><button class="primary" onclick="rbHeldGo(true)">Conservarlas</button></div>`);
+}
+async function rbHeldGo(keep){
+  closeModal(); const r = await api().rb_held_resolve(keep); if(!r.ok){ taskErr(r); return; }
+  await applyAnalysis(r); render();
+  toast(keep ? `${I.ok} <b>${r.count}</b> canciones conservadas en sus playlists. <a class="lnk" onclick="askOrganize()">Dale Organizar</a> para que vuelvan también a Traktor, Serato y tus listas M3U.`
+             : `Listo: el próximo Organizar las quita de Rekordbox. Los archivos no se tocan.`);
 }
 function djSummary(dj){
   return Object.values(dj||{}).map(x => x.error ? `<br><span style="color:var(--org)">${esc(x.label)}: ${esc(x.error)}</span>`

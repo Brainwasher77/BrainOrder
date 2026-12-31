@@ -66,6 +66,16 @@ CACHE_SPOTIFY = config.SUPPORT_DIR / "spotify_cache.json"
 CACHE_ANALYSIS = config.SUPPORT_DIR / "analysis_cache.json"
 
 
+def _once(pls):
+    """Cada playlist una sola vez (por id). Repetida salía dos veces en la lista y no se podía fusionar consigo misma."""
+    out, seen = [], set()
+    for p in pls or []:
+        if p.get("id") not in seen:
+            seen.add(p.get("id"))
+            out.append(p)
+    return out
+
+
 def _read_json(p, default):
     try:
         return json.loads(Path(p).read_text("utf-8"))
@@ -373,6 +383,7 @@ class Api:
         with self._state:
             data = self._load_sp()
             mutate(data)
+            data["playlists"] = _once(data["playlists"])
             _write_json(CACHE_SPOTIFY, data)
             return data
 
@@ -396,6 +407,7 @@ class Api:
         if an is None:
             an = _read_json(CACHE_ANALYSIS, None)
             if an is not None:
+                an = _once(an)
                 self._an = an
                 try:
                     from fuentes import carpetas as FC
@@ -907,7 +919,7 @@ class Api:
         for p in pls:
             if p.get("tracks") is not None and "analyzed_snapshot" not in p:
                 p["analyzed_snapshot"] = p.get("snapshot")
-        return {"playlists": pls, "foreign_ok": data.get("foreign_ok") or []}
+        return {"playlists": _once(pls), "foreign_ok": data.get("foreign_ok") or []}
 
     def _liked_meta(self, sp):
         """Me gusta no tiene «snapshot» en Spotify: se arma con el total y la fecha del último agregado."""
@@ -977,6 +989,7 @@ class Api:
             except Exception as e:
                 config.log(f"orden de Rekordbox: {e!r}")
         self._prune_folder_members(result, progress)
+        self._drop_local_twins(result)
         if progress:
             progress("Juntando los datos de tus playlists…")
         deezer.add_links(result, offline=True)  # links ya conocidos
@@ -1004,6 +1017,23 @@ class Api:
             analysis.append(a)
         analysis += [a for a in result if a["id"] not in meta]  # playlists ajenas integradas
         return analysis
+
+    @staticmethod
+    def _drop_local_twins(result):
+        """En una playlist de Spotify, una canción «solo archivo» con el mismo archivo que otra fila es la misma: sale una."""
+        from fuentes import carpetas as FC
+        for a in result:
+            if fuentes.source_of(a["id"]) != "spotify":
+                continue
+            loc = [r for r in a.get("tracks") or [] if str(r.get("id") or "").startswith(FC.PREFIX) and r.get("source")]
+            if not loc:
+                continue
+            real = {r["source"] for r in a["tracks"] if r.get("source") and not str(r.get("id") or "").startswith(FC.PREFIX)}
+            rows = [r for r in a["tracks"] if not (str(r.get("id") or "").startswith(FC.PREFIX) and r.get("source") in real)]
+            if len(rows) != len(a["tracks"]):
+                a["tracks"] = rows
+                for pos, r in enumerate(rows):
+                    r["pos"] = pos
 
     def _prune_folder_members(self, result, progress=None):
         """Playlists de carpeta: una canción cuyo archivo borraste sigue en la playlist mientras exista otra
@@ -1201,17 +1231,33 @@ class Api:
         return m.tracks(self._cfg, entry, self._progress)
 
     @staticmethod
-    def _with_pending(pid, tracks):
-        """Suma las canciones de una fusión que Spotify todavía no recibió (cola en pausa), para que no
-        parezca que se borraron. Cuando la cola las pasa a Spotify, ya vienen en la lectura normal."""
+    def _song_keys(t):
+        """Artista + título para saber si dos filas son la misma canción (cualquiera de sus artistas, o todos juntos)."""
+        arts, title = t.get("artists") or [], biblioteca.norm(t.get("name") or "")
+        return {biblioteca.norm(a) + "|" + title for a in [*arts, ", ".join(arts)] if a} or {"|" + title}
+
+    def _with_pending(self, pid, tracks):
+        """Suma lo que esta playlist tiene en BrainOrder y Spotify no: las canciones de una fusión que todavía no recibió
+        (cola en pausa) y las que solo tienes como archivo porque Spotify no las encontró. Estas últimas se perdían al
+        volver a leer la playlist (y el siguiente Organizar las quitaba de Rekordbox)."""
         import cola_spotify
+        from fuentes import carpetas as FC
         if tracks is None:
             return tracks
         extra = cola_spotify.pending_tracks(pid)
+        cur = next((p for p in self._load_sp()["playlists"] if p["id"] == pid), None) or {}
+        old = [t for t in cur.get("tracks") or [] if str(t.get("id") or "").startswith(FC.PREFIX)]
+        if old:
+            now = set().union(*(self._song_keys(t) for t in tracks)) if tracks else set()
+            extra = list(extra) + [t for t in old if not (self._song_keys(t) & now)]
         if not extra:
             return tracks
-        have = {t.get("id") for t in tracks}
-        return list(tracks) + [t for t in extra if t.get("id") not in have]
+        have, out = {t.get("id") for t in tracks}, list(tracks)
+        for t in extra:
+            if t.get("id") not in have:
+                have.add(t.get("id"))
+                out.append(t)
+        return out
 
     def analyze_playlist(self, pid):
         """Lee de Spotify SOLO esta playlist y la cruza con tus archivos."""
@@ -1698,6 +1744,9 @@ class Api:
                     if k == "rekordbox" and isinstance(st, dict):
                         import rb_cambios
                         base = st.pop("baseline", None)
+                        self._rb_held = held = st.pop("held_remove", None) or []
+                        st["held"] = [{"pid": h["pid"], "name": h["name"], "count": len(h["paths"])} for h in held]
+                        self._cfg.pop("rb_allow_remove", None)  # el permiso vale para un solo Organizar
                         rb_cambios.drop_ids(st.pop("twins_ids", None))  # repetidas quitadas: fuera de la foto
                         rb_cambios.merge_baseline(base)
                         self._cfg["dj_folder_confirmed"] = self._cfg.get("rekordbox_folder")
@@ -1754,6 +1803,47 @@ class Api:
                     "dj": dj, "analysis": analysis, "op_id": op_id, "rb_auto": rb_auto, "mirror": mirror,
                     "order_spotify": order_sp, "names": names}
         return self._task(run, f"organize:{pid or 'all'}", label, files=True)
+
+    def rb_held_resolve(self, keep):
+        """Canciones que están en Rekordbox y ya no en la playlist (el último Organizar no las quitó, son muchas).
+        keep=True: vuelven a la playlist en BrainOrder (como canciones que solo tienes como archivo; Spotify no cambia).
+        keep=False: el próximo Organizar las quita de Rekordbox. Los archivos no se tocan en ningún caso."""
+        held = getattr(self, "_rb_held", None) or []
+
+        def run():
+            from fuentes import carpetas as FC
+            if not held:
+                raise unificar.UnifyError("Ya no hay canciones por decidir. Dale Organizar para revisarlo otra vez.")
+            n = sum(len(h["paths"]) for h in held)
+            if not keep:
+                self._cfg["rb_allow_remove"] = [h["pid"] for h in held]
+                config.save(self._cfg)
+                self._rb_held = []
+                return {"count": n, "kept": False, "analysis": self._analysis()}
+            local = {}
+            for k, h in enumerate(held):
+                self._progress(f"Devolviendo canciones a «{h['name']}»…", k / len(held))
+                paths = [p for p in h["paths"] if os.path.isfile(p)]
+                if fuentes.source_of(h["pid"]) == "carpetas":
+                    FC.remember(h["pid"], paths)
+                else:
+                    local[h["pid"]] = [FC.track_for(p) for p in paths]
+
+            def put(data):
+                for p in data["playlists"]:
+                    if p["id"] in local and p.get("tracks") is not None:
+                        hv = {t.get("id") for t in p["tracks"]}
+                        for t in local[p["id"]]:
+                            if t["id"] not in hv:
+                                hv.add(t["id"])
+                                p["tracks"].append(t)
+            with self._state:
+                self._update_sp(put)
+                analysis = self._build_analysis(light=True)
+            self._rb_held = []
+            config.log(f"Rekordbox: {n} canciones que ya no estaban en su playlist se quedan ({len(held)} playlists)")
+            return {"count": n, "kept": True, "analysis": analysis}
+        return self._task(run, "rb_held", "Canciones por decidir", files=True)
 
     # ---------- historial y deshacer ----------
     def history(self):
@@ -6367,7 +6457,8 @@ class Api:
         total = sum(len(m["files"]) for m in moves)
         if limit is not None and total > limit:
             config.log(f"Mudanza de {total} archivo(s) sin hacer: espera tu visto bueno")
-            return {"held": total, "playlists": len(moves), "moved": 0, "skipped": [], "dups": 0}
+            return {"held": total, "playlists": len(moves), "moved": 0, "skipped": [], "dups": 0,
+                    "names": [m["name"] for m in moves][:10]}
         ops = []
         self._progress(f"Preparando la mudanza de {len(moves)} playlist(s)…")
         for m in moves:

@@ -50,6 +50,19 @@ assert o.jobs[0]['uris'] == ['spotify:track:' + SP('a')] and o.jobs[1]['uris'] =
 assert [(Path(a).name, Path(d).name) for a, d in o.got['ops']] == [('uno.mp3', 'B')], o.got
 print('mover:', o.got['ops'])
 
+# 1b) varias a la vez (2.66.3): una llamada a Spotify por playlist, B recibe solo las que no tenía y salen todas de A
+o = setup()
+r = o.playlist_tracks_move('pa', [1, 2, 4], 'pb')['result']
+assert (r['count'], r['added'], r['already'], r['song']) == (3, 2, 1, None), r
+assert [(j['kind'], j['pid']) for j in o.jobs] == [('merge_add', 'pb'), ('remove', 'pa')], o.jobs
+assert sorted(o.jobs[0]['uris']) == ['spotify:track:' + SP('a'), 'spotify:track:' + SP('d')], o.jobs[0]
+assert sorted(o.jobs[1]['uris']) == ['spotify:track:' + SP(c) for c in 'abd'], o.jobs[1]
+assert sorted(Path(a).name for a, _ in o.got['ops']) == ['dos.mp3', 'uno.mp3'], o.got
+o = setup()
+r = o.playlist_tracks_move('pa', [1, 3], None)['result']
+assert r['count'] == 2 and [j['kind'] for j in o.jobs] == ['remove'] and len(o.jobs[0]['uris']) == 2, (r, o.jobs)
+print('varias ok')
+
 # 2) mover «Dos» a B, que ya tiene su propia copia de la misma grabación: no se agrega; el de A va a _duplicados
 o = setup()
 r = o.playlist_tracks_move('pa', [2], 'pb')

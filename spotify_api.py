@@ -794,8 +794,11 @@ class Spotify:
         me = self.me()
         my_id = me.get("id")
         pls = [p for p in self.paged("/me/playlists", {"limit": 50}) if p]
-        own, self.foreign = [], []
+        own, self.foreign, seen = [], [], set()
         for p in pls:
+            if p.get("id") in seen:  # Spotify a veces manda la misma playlist en dos páginas seguidas
+                continue
+            seen.add(p.get("id"))
             owner = p.get("owner") or {}
             if owner.get("id") == my_id or p.get("collaborative"):
                 box = p.get("items") or p.get("tracks") or {}

@@ -378,6 +378,28 @@ def merge_plan(current, desired, previous=None):
     return {"remove": sorted(remove), "add": add, "final": final}
 
 
+HOLD_REMOVE = 20  # quitar más canciones que esto de tus playlists de Rekordbox en un solo Organizar se pregunta antes
+
+
+def _mass_removal(db, analysis, inside, base_ids, base_all, allowed):
+    """Canciones que este Organizar quitaría de Rekordbox porque ya no están en la playlist de BrainOrder. Si entre todas
+    pasan de HOLD_REMOVE casi siempre es una lectura incompleta y no algo que quisiste: no se quita ninguna y se pregunta.
+    allowed: playlists donde ya dijiste que sí. -> {pid: {"pid", "name", "paths"}}"""
+    out = {}
+    for pl in analysis:
+        rid = _pick(inside, pl["name"], base_ids.get(pl["id"]))
+        playlist = db.get_playlist(ID=rid) if rid and pl["id"] not in allowed else None
+        if playlist is None:
+            continue
+        cur = [rb_path(s.Content.FolderPath) for s in sorted(playlist.Songs, key=lambda s: s.TrackNo or 0) if s.Content]
+        des = [r["source"] for r in pl["tracks"] if r["status"] in ("ok", "elsewhere") and r["source"]]
+        gone = set(merge_plan(cur, des, (base_all.get(str(rid)) or {}).get("paths"))["remove"])
+        paths = list(dict.fromkeys(p for p in cur if _k(p) in gone and os.path.isfile(plataforma.native(p))))
+        if paths:
+            out[pl["id"]] = {"pid": pl["id"], "name": pl["name"], "paths": [plataforma.native(p) for p in paths]}
+    return out if sum(len(x["paths"]) for x in out.values()) > HOLD_REMOVE else {}
+
+
 def _content_for(db, r, artist_id, stats):
     content = content_by_path(db, r["source"])
     if content is None:
@@ -456,6 +478,9 @@ def sync(analysis, cfg, progress=None):
         alive = set(cfg.get("_rb_alive") or ())
         rb_refs = {str(k): v for k, v in (cfg.get("_rb_refs") or {}).items()}
         taken = set()
+        hold = _mass_removal(db, analysis, inside, base_ids, base_all, set(cfg.get("rb_allow_remove") or [])) if master else {}
+        if hold:
+            stats["held_remove"] = list(hold.values())
         for i, pl in enumerate(analysis, 1):
             if progress:
                 progress(f"Rekordbox {i}/{len(analysis)}: {pl['name']}")
@@ -497,6 +522,10 @@ def sync(analysis, cfg, progress=None):
                 if orphan:  # ya estaba en Rekordbox sin ser de BrainOrder: lo que tiene se queda
                     prev = []
                 plan = merge_plan(current, [r["source"] for r in desired], prev)
+                if pl["id"] in hold:  # son muchas: se quedan hasta que decidas (siguen en la foto para volver a preguntar)
+                    plan["remove"] = []
+                    new = set(plan["add"])
+                    plan["final"] = [p for p in current if p] + [r["source"] for r in desired if _k(r["source"]) in new]
                 baseline[str(playlist.ID)] = {"pid": pl["id"], "name": pl["name"],
                                               "paths": [plataforma.native(x) for x in plan["final"]]}
                 if not plan["remove"] and not plan["add"]:
