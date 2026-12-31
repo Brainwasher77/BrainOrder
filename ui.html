@@ -2055,6 +2055,29 @@ function rpBanner(pl, i){
     <button class="ghost" onclick="SO.filter='rep';renderTable()">Ver</button>
     ${can ? `<button class="primary" onclick="rpFix(${i})">Quitar las de más…</button>` : `<span class="art">${esc(tmWhy(pl))}</span>`}</div>`;
 }
+// canciones de Deezer que se juntaron en una playlist tuya de Spotify y nunca entraron allá (2.66.5)
+function pushRows(pl){
+  if(!pl || pl.pending || pl.liked || pl.source!=='spotify' || !tmCanTrim(pl)) return [];
+  const sp = new Set(pl.tracks.filter(r => r.source && !/^(dz|dir|local):/.test(r.id)).map(r => r.source));
+  return pl.tracks.filter(r => /^dz:/.test(r.id) && r.source && !sp.has(r.source));
+}
+function pushBanner(pl, i){
+  const n = pushRows(pl).length; if(!n) return '';
+  return `<div class="box" style="margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <span style="flex:1 1 380px"><b>${n} canci${n===1?'ón no está':'ones no están'} en Spotify</b>: ${n===1?'vino':'vinieron'} de tu playlist de Deezer. En BrainOrder y en tus programas de DJ sí ${n===1?'está':'están'}.</span>
+    <button onclick="pushGo(${i})">Pasar${n===1?'la':'las'} a Spotify</button></div>`;
+}
+async function pushGo(i){
+  const pl = S.analysis[i]; if(!pl) return;
+  toast(`Buscando en Spotify las canciones de «${esc(pl.name)}»…`);
+  const res = await api().playlist_push_spotify(pl.id);
+  if(!res.ok){ taskErr(res); return; }
+  await applyAnalysis(res); render();
+  const x = res.result;
+  if(x.state==='queued'){ toast(`${I.clock} ${spWhy(x)}: se agregan solas en cuanto lo permita.`); return; }
+  toast(`${I.ok} ${x.added} canci${x.added===1?'ón entró':'ones entraron'} a «${esc(x.name)}» en Spotify.` +
+    (x.unresolved ? `<br><span class="art">${x.unresolved} no ${x.unresolved===1?'está':'están'} en Spotify: ${x.unresolved===1?'se queda':'se quedan'} en tu playlist en BrainOrder y en tus programas de DJ.</span>` : ''));
+}
 let RP = {i:null, keep:{}};
 function rpFix(i){
   const pl = S.analysis[i], R = rpInfo(pl); if(!pl || !R.groups.length) return;
@@ -2065,7 +2088,7 @@ function rpFix(i){
     <div style="max-height:52vh;overflow:auto;margin-top:8px">${R.groups.map((x, k) => `<div class="box" style="margin:0 0 8px;padding:8px 10px">
       ${x.map(r => `<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0;cursor:pointer">
         <input type="radio" name="rp${k}" ${RP.keep[k]===r.pos?'checked':''} onchange="RP.keep[${k}]=${r.pos};rpSum()" style="margin-top:3px">
-        <span><span class="mono" style="color:var(--mute)">#${r.pos+1}</span> ${esc(r.name)} <span class="art">· ${esc((r.artists||[]).join(', '))}${r.album?' · '+esc(r.album):''} · ${st(r)}${r.source?' · '+esc(base(r.source)):''}</span></span></label>`).join('')}</div>`).join('')}</div>
+        <span><span class="mono" style="color:var(--mute)">#${r.pos+1}</span> ${esc(r.name)} <span class="art">· ${esc((r.artists||[]).join(', '))}${r.album?' · '+esc(r.album):''}${r.duration_ms?` · ${Math.floor(r.duration_ms/60000)}:${String(Math.floor(r.duration_ms/1000)%60).padStart(2,'0')}`:''} · ${st(r)}${r.source?' · '+esc(base(r.source)):''}</span></span></label>`).join('')}</div>`).join('')}</div>
     ${dj.length?`<label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="rpDj" checked> Actualizar ya la playlist en ${dj.map(esc).join(', ')}</label>`:''}
     <div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" id="rpGo" onclick="rpGo()">Quitar las de más</button></div>`);
   rpSum();
@@ -2912,7 +2935,7 @@ function renderTable(){
       : c==='file' ? `<td>${r.source?`<div class="path" onclick="reveal(${jsq(r.source)})">${esc(short(r.source))}</div>`:links(r)}</td>`
       : TC[c] ? `<td ${TC[c].td||''}>${TC[c].cell(r)}</td>` : '<td></td>';
     const ncol = 2 + vis.length;
-    html = rpBanner(pl, +S.view.split(':')[1]) + `<div class="chips">${chip('all','Todas')}${chip('missing','Falta')}${chip('inbox','En descargas')}${chip('elsewhere','En otra carpeta')}${chip('here','Aquí')}${cnt.nomik?`<span style="width:1px;background:var(--line);margin:0 4px"></span>${chip('nomik','Sin Mixed In Key')}`:''}${cnt.rep?chip('rep',I.copy+' Repetidas'):''}
+    html = rpBanner(pl, +S.view.split(':')[1]) + pushBanner(pl, +S.view.split(':')[1]) + `<div class="chips">${chip('all','Todas')}${chip('missing','Falta')}${chip('inbox','En descargas')}${chip('elsewhere','En otra carpeta')}${chip('here','Aquí')}${cnt.nomik?`<span style="width:1px;background:var(--line);margin:0 4px"></span>${chip('nomik','Sin Mixed In Key')}`:''}${cnt.rep?chip('rep',I.copy+' Repetidas'):''}
         <span style="margin-left:auto;display:flex;gap:6px;align-items:center"><span class="art">Ordenar por</span>
         <select onchange="tcSort(this.value)" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:inherit;font-size:var(--t-xs)">${TC_SORTS.map(([v,t])=>`<option value="${v}" ${v===SO.col?'selected':''}>${t}</option>`).join('')}</select>
         <button class="ghost" style="font-size:var(--t-xs);padding:3px 8px" onclick="tcPick()" title="Elegir qué columnas ver (como en Apple Music: Opciones de visualización)">${I.list} Columnas</button>${selBtn()}</span></div>

@@ -1019,12 +1019,54 @@ class Api:
         return analysis
 
     @staticmethod
+    def _loose(i):
+        """Fila de una playlist de Spotify que Spotify NO tiene: solo archivo («dir:») o de otra plataforma («dz:»…).
+        (Las «local:» sí están allá: son los archivos locales de Spotify.)"""
+        i = str(i or "")
+        return bool(i) and not i.startswith("local:") and not Api._SP_ID.fullmatch(i)
+
+    @staticmethod
+    def _same_take_rows(x, t, by_source=True):
+        """¿Dos filas son la misma grabación? Mismo ISRC, o misma canción (o archivo) y la misma duración (±4 s; si una no
+        la trae, vale). Dos versiones de distinta duración no: esas las decides tú."""
+        if x.get("isrc") and t.get("isrc") and x["isrc"].upper() == t["isrc"].upper():
+            return True
+        a, b = x.get("duration_ms") or 0, t.get("duration_ms") or 0
+        if a and b and abs(a - b) > plataforma.REC_TOL * 1000:
+            return False
+        return bool((by_source and x.get("source") and x["source"] == t.get("source")) or Api._song_keys(x) & Api._song_keys(t))
+
+    @staticmethod
+    def _drop_other_twins(a):
+        """Playlist de Spotify donde se juntó una de Deezer: la misma grabación salía dos veces (la fila de Spotify y la de
+        Deezer). Queda la de Spotify; si solo la otra tenía tu archivo, se lo pasa."""
+        from fuentes import carpetas as FC
+        rows = a.get("tracks") or []
+        other = [r for r in rows if Api._loose(r.get("id")) and not str(r["id"]).startswith(FC.PREFIX)]
+        if not other:
+            return
+        real, gone = [r for r in rows if Api._SP_ID.fullmatch(str(r.get("id") or ""))], set()
+        for x in other:
+            t = next((t for t in real if Api._same_take_rows(x, t)), None)
+            if t is None:
+                continue
+            gone.add(x["id"])
+            if x.get("source") and not t.get("source"):
+                own = {k: t.get(k) for k in ("id", "name", "artists", "album", "duration_ms", "url", "isrc", "pos")}
+                t.update({**x, **own})
+        if gone:
+            a["tracks"] = [r for r in rows if r.get("id") not in gone]
+            for pos, r in enumerate(sorted(a["tracks"], key=lambda r: r.get("pos", 0))):
+                r["pos"] = pos
+
+    @staticmethod
     def _drop_local_twins(result):
         """En una playlist de Spotify, una canción «solo archivo» con el mismo archivo que otra fila es la misma: sale una."""
         from fuentes import carpetas as FC
         for a in result:
             if fuentes.source_of(a["id"]) != "spotify":
                 continue
+            Api._drop_other_twins(a)
             loc = [r for r in a.get("tracks") or [] if str(r.get("id") or "").startswith(FC.PREFIX) and r.get("source")]
             if not loc:
                 continue
@@ -1032,7 +1074,7 @@ class Api:
             rows = [r for r in a["tracks"] if not (str(r.get("id") or "").startswith(FC.PREFIX) and r.get("source") in real)]
             if len(rows) != len(a["tracks"]):
                 a["tracks"] = rows
-                for pos, r in enumerate(rows):
+                for pos, r in enumerate(sorted(rows, key=lambda r: r.get("pos", 0))):  # las filas vienen agrupadas por estado
                     r["pos"] = pos
 
     def _prune_folder_members(self, result, progress=None):
@@ -1246,6 +1288,10 @@ class Api:
             return tracks
         extra = cola_spotify.pending_tracks(pid)
         cur = next((p for p in self._load_sp()["playlists"] if p["id"] == pid), None) or {}
+        # las de otra plataforma (una playlist de Deezer que juntaste) tampoco están allá: también se quedan
+        extra = list(extra) + [t for t in cur.get("tracks") or []
+                               if self._loose(t.get("id")) and not str(t["id"]).startswith(FC.PREFIX)
+                               and not any(self._same_take_rows(t, x) for x in tracks if self._SP_ID.fullmatch(str(x.get("id") or "")))]
         old = [t for t in cur.get("tracks") or [] if str(t.get("id") or "").startswith(FC.PREFIX)]
         if old:
             now = set().union(*(self._song_keys(t) for t in tracks)) if tracks else set()
@@ -3724,6 +3770,40 @@ class Api:
             raise SpotifyError("Reconecta Spotify (Conectar) y acepta el permiso de editar playlists.")
         return sp
 
+    def playlist_push_spotify(self, pid):
+        """Las canciones de una playlist tuya de Spotify que vinieron de Deezer y nunca entraron allá: las busca y las agrega.
+        Las que Spotify no tiene se quedan en la playlist como canciones que solo tienes como archivo."""
+        def run():
+            from fuentes import carpetas as FC
+            analysis = self._analysis() or []
+            A, sa, _e, _f = self._pl_ctx(pid, analysis)
+            if sa != "spotify" or pid == "liked" or self._is_foreign(pid):
+                raise unificar.UnifyError(f"«{A['name']}» no es una playlist tuya de Spotify.")
+            self._spotify_ready()
+            tr = A.get("tracks") or []
+            used = {r["source"] for r in tr if r.get("source") and self._SP_ID.fullmatch(str(r.get("id") or ""))}
+            rows = [r for r in tr if self._loose(r.get("id")) and not str(r["id"]).startswith(FC.PREFIX)
+                    and r.get("source") not in used]  # con el mismo archivo que otra: son «repetidas», las decides tú
+            if not rows:
+                raise unificar.UnifyError("Todas las canciones de esta playlist ya están en Spotify.")
+            job = {"kind": "merge_add", "pid": pid, "name": A["name"], "uris": [], "paths": [], "queries": [],
+                   "local_tracks": [], "local_ids": [r["id"] for r in rows], "local_lab": {}}
+            for r in rows:
+                art = (r.get("artists") or [""])[0]
+                if r.get("source"):
+                    job["paths"].append(r["source"])
+                    job["local_lab"][r["id"]] = r["source"]
+                else:
+                    job["queries"].append({"artist": art, "title": r.get("name") or "", "isrc": r.get("isrc") or "",
+                                           "strict": {k: r.get(k) for k in ("name", "artists", "duration_ms")}})
+                    job["local_lab"][r["id"]] = f"{art} - {r.get('name') or ''}"
+            self._progress(f"Buscando {len(rows)} canciones de «{A['name']}» en Spotify…", 0.2)
+            res = self._spotify_do(job)
+            res["name"], res["asked"] = A["name"], len(rows)
+            config.log(f"pasar a Spotify «{A['name']}»: {len(rows)} -> {({k: res.get(k) for k in ('state', 'added', 'unresolved')})}")
+            return {"analysis": self._build_analysis(light=True), "result": res}
+        return self._task(run, f"pledit:{pid}", "Pasar canciones a Spotify")
+
     def _spotify_do(self, job):
         """Lo hace ya en Spotify o, si Spotify está en pausa, lo deja en la cola. -> "ok" | "queued" + detalle"""
         import cola_spotify
@@ -3788,7 +3868,18 @@ class Api:
             meta = {u: m for u, m in (job.get("_meta") or {}).items()}
             for t in job.get("local_tracks") or []:
                 meta.setdefault("spotify:track:" + t["id"], t)
-            self._sp_append(pid, add, meta, snap, job.get("local_ids") or ())
+            # las que Spotify no encontró NO salen de la playlist: se quedan como canciones que solo tienes como archivo
+            from fuentes import carpetas as FC
+            unres, lab = set(job.get("_unres") or []), job.get("local_lab") or {}
+            left = {i for i, v in lab.items() if v in unres or os.path.basename(v) in unres} | {FC.track_id(n) for n in unres}
+            self._sp_append(pid, add, meta, snap, [i for i in job.get("local_ids") or () if i not in left])
+            files = {i: lab[i] for i in left if i in lab and os.path.isfile(lab[i])}
+            if files:
+                def put(data):
+                    cur = next((x for x in data["playlists"] if x["id"] == pid), None)
+                    if cur is not None and cur.get("tracks") is not None:
+                        cur["tracks"] = [FC.track_for(files[t["id"]]) if t.get("id") in files else t for t in cur["tracks"]]
+                self._update_sp(put)
             if job.get("id"):
                 cola_spotify.remove(job["id"])
             return {"added": len(add), "unresolved": unresolved}
@@ -4104,6 +4195,8 @@ class Api:
                 hits = sp.search_track(isrc=q.get("isrc") or None, artist=q.get("artist", ""), title=q.get("title", ""))
                 if not hits and q.get("isrc"):
                     hits = sp.search_track(artist=q.get("artist", ""), title=q.get("title", ""))
+                    if q.get("strict"):  # por nombre solo si de verdad es esa canción
+                        hits = [h for h in hits or [] if self._same_take_rows(q["strict"], {**h, "isrc": ""})]
                 if hits:
                     u = "spotify:track:" + hits[0]["id"]
                     if u not in uris:
@@ -4740,7 +4833,18 @@ class Api:
             if sl == "spotify":
                 uris = list(dict.fromkeys("spotify:track:" + r["id"] for r in lrows if self._SP_ID.fullmatch(r.get("id") or "")))
                 local = self._local_items(lrows, L.get("tracks"))
-                res["no_uri"] = len(lrows) - len(uris) - len(local)
+                pend = {r["id"] for r in lrows if self._loose(r.get("id"))}  # no están en Spotify: solo salen de BrainOrder
+                res["no_uri"] = len(lrows) - len(uris) - len(local) - sum(1 for r in lrows if r.get("id") in pend)
+                if pend:
+                    import cola_spotify
+                    cola_spotify.drop_pending(lose_pid, {r.get("source") for r in lrows if r.get("id") in pend and r.get("source")}, pend)
+
+                    def put(data, pend=pend):
+                        cur = next((x for x in data["playlists"] if x["id"] == lose_pid), None)
+                        if cur is not None and cur.get("tracks") is not None:
+                            cur["tracks"] = [t for t in cur["tracks"] if t.get("id") not in pend]
+                            cur["total"] = len(cur["tracks"])
+                    self._update_sp(put)
                 if uris or local:
                     job = {"kind": "remove", "pid": lose_pid, "name": L["name"], "uris": uris}
                     if local:
@@ -5165,7 +5269,7 @@ class Api:
                     self._update_sp(put)
                     rows = [r for r in rows if r["pos"] not in drop]  # ya van en el «replace»
                 uris = list(dict.fromkeys("spotify:track:" + r["id"] for r in rows if self._SP_ID.fullmatch(r.get("id") or "")))
-                pend = [r for r in rows if str(r.get("id") or "").startswith(FC.PREFIX)]  # aún esperaban para entrar
+                pend = [r for r in rows if self._loose(r.get("id"))]  # no están en Spotify: solo salen de BrainOrder
                 local = self._local_items(rows, A.get("tracks"))
                 res["no_uri"] = len(rows) - len(uris) - len(pend) - len(local)
                 if uris or local:
@@ -6997,7 +7101,7 @@ class Api:
                     uris = sorted({"spotify:track:" + r["id"] for r in pl.get("tracks") or []
                                    if r.get("source") in rem and self._SP_ID.fullmatch(r.get("id") or "")})
                     local_gone = [r["id"] for r in pl.get("tracks") or [] if r.get("source") in rem
-                                  and str(r.get("id") or "").startswith(FC.PREFIX)]
+                                  and self._loose(r.get("id"))]
                     if uris:
                         res = self._spotify_do({"kind": "remove", "pid": pid, "name": name, "uris": uris})
                         if res["state"] == "queued":

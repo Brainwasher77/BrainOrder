@@ -44,7 +44,8 @@ def add(job):
             # segunda reemplazaba a la primera y las canciones de la primera nunca llegaban a Spotify)
             prev = next((j for j in jobs if j.get("kind") == "merge_add" and j.get("pid") == job.get("pid")), None)
             if prev is not None:
-                for k in ("uris", "paths", "queries", "local_tracks"):
+                prev["local_lab"] = {**(prev.get("local_lab") or {}), **(job.get("local_lab") or {})}
+                for k in ("uris", "paths", "queries", "local_tracks", "local_ids"):
                     seen = [json.dumps(x, sort_keys=True) for x in prev.get(k) or []]
                     for x in job.get(k) or []:
                         if json.dumps(x, sort_keys=True) not in seen:
