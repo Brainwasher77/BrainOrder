@@ -1,5 +1,5 @@
 {
-  "version": "2.67.0",
-  "build": 164,
-  "notes": "Inicio nuevo: tus playlists son un cajón de vinilos. Se pasan arrastrando, con el trackpad o con las flechas, y se abren con la flecha hacia arriba; la barra espaciadora abre el buscador. La carátula de cada una es un collage con las de sus canciones (sale de tus propios archivos; la primera vez se arma solo, de a una). El mismo estilo llega a todo el programa: carátulas en la lista de la izquierda, en cada playlist y en el reproductor, menos bordes y movimientos más suaves. En Configuración → General eliges si las canciones suenan desde el inicio o más adelante. Además, entre copias empatadas de una canción se elige la de duración más parecida."
+  "version": "2.67.1",
+  "build": 165,
+  "notes": "En una playlist que abriste desde los vinilos, la flecha hacia abajo te devuelve al cajón, en el mismo disco donde estabas."
 }

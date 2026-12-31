@@ -711,7 +711,7 @@ function vnItems(){
 function vnMount(){
   const slot = $('vnSlot'); if(!slot) return;
   if(!VN.root) vnBuild();
-  slot.append(VN.root); vnSync(); vnPaint();
+  slot.append(VN.root); vnSync(); vnPaint(); vnInfo();
 }
 function vnBuild(){
   const r = VN.root = document.createElement('div'); r.className = 'vn';
@@ -719,7 +719,7 @@ function vnBuild(){
     <div class="vnct"><select aria-label="Ordenar"><option value="n">Por nombre</option><option value="t">Las más grandes</option><option value="m">Las más incompletas</option></select>
       <div class="m"><input class="vnsc" type="range" min="0" step="0.01" aria-label="Pasar los discos"><button class="primary" title="Flecha arriba">Abrir</button></div>
       <input class="search" id="vnQ" type="search" placeholder="Buscar playlist" aria-label="Buscar playlist" autocomplete="off"></div>
-    <div class="vnk">Flechas ← → para pasar, ↑ para abrir, espacio para buscar</div>`;
+    <div class="vnk">Flechas ← → para pasar, ↑ para abrir, ↓ para volver, espacio para buscar</div>`;
   const st = r.querySelector('.vnst'), sc = r.querySelector('.vnsc');
   r.querySelector('select').onchange = e => { VN.sort = e.target.value; vnSwap(); e.target.blur(); };
   r.querySelector('.m .primary').onclick = vnOpen;
@@ -741,7 +741,9 @@ function vnBuild(){
   st.addEventListener('wheel', e => { if(Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; e.preventDefault();
     VN.pos = VN.target = Math.max(-.3, Math.min(VN.list.length-.7, VN.pos + e.deltaX/140)); VN.vel = 0; vnPaint(); clearTimeout(VN.snap); VN.snap = setTimeout(() => vnGo(Math.round(VN.pos)), 110); }, {passive:false});
   st.addEventListener('click', e => { const b = e.target.closest('button'); if(!b || VN.moved) return; const i = +b.dataset.i; i === Math.round(VN.pos) ? vnOpen() : vnGo(i); });
-  st.addEventListener('mouseover', e => { const b = e.target.closest('button'); if(VN.raf || VN.drag) return; VN.hover = b ? +b.dataset.i : -1; vnInfo(); });
+  addEventListener('mousemove', e => {  // solo si el mouse se mueve de verdad: un disco que llega bajo el puntero quieto no cambia el nombre
+    const xy = e.clientX + ',' + e.clientY, same = xy === VN.xy; VN.xy = xy; if(same || VN.raf || VN.drag || S.view!=='home' || !st.contains(e.target)) return;
+    const b = e.target.closest('button'), h = b ? +b.dataset.i : -1; if(h !== VN.hover){ VN.hover = h; vnInfo(); } });
   st.addEventListener('mouseleave', () => { VN.hover = -1; vnInfo(); });
   if(window.ResizeObserver) new ResizeObserver(() => vnPaint()).observe(st);
 }
@@ -803,11 +805,24 @@ function vnFind(q){
 }
 function vnOpen(){  // el disco pasa a ser la carátula de la playlist: una sola pieza que cambia de lugar
   const at = Math.round(VN.target), p = VN.list[at], i = p ? plIdx(p.id) : -1; if(i < 0) return; VN.q = ''; $('vnQ').value = '';
-  const el = VN.els[at] && VN.els[at][3], a = el && el.getBoundingClientRect(); VN.flip = true; try{ show('pl:'+i); }finally{ VN.flip = false; }
+  const el = VN.els[at] && VN.els[at][3], a = el && el.getBoundingClientRect(); VN.top = $('main').scrollTop; VN.flip = true; try{ show('pl:'+i); }finally{ VN.flip = false; } VN.from = S.view;
   const b = $('plCov'); if(!b || !a || !a.width || calm()) return; const z = b.getBoundingClientRect(), c = b.querySelector('.cv'), v = b.querySelector('.vinyl');
   c.animate([{transformOrigin:'0 0', transform:`translate(${a.left-z.left}px,${a.top-z.top}px) scale(${a.width/z.width})`},{transformOrigin:'0 0', transform:'none'}], {duration:460, easing:'cubic-bezier(.2,.85,.25,1)'});
   v.animate([{transform:'translateX(-36px)', opacity:0},{transform:'translateX(-36px)', opacity:0, offset:.45},{transform:'none', opacity:1}], {duration:820, easing:'cubic-bezier(.2,.85,.25,1)'});
 }
+function vnBack(){  // ↓ en una playlist abierta desde los vinilos: la carátula regresa a su disco, en el mismo lugar del cajón
+  const b = $('plCov'), a = b && b.querySelector('.cv').getBoundingClientRect(), ghost = b && b.querySelector('.cv').cloneNode(true);
+  VN.from = null; VN.hover = -1; VN.flip = true; try{ show('home'); }finally{ VN.flip = false; } $('main').scrollTop = VN.top || 0;
+  const el = VN.els && VN.els[VN.at] && VN.els[VN.at][3]; if(!el || !a || !a.width || a.bottom < 0 || calm()) return; const z = el.getBoundingClientRect();
+  delete ghost.dataset.cv; Object.assign(ghost.style, {position:'fixed', left:z.left+'px', top:z.top+'px', width:z.width+'px', height:z.height+'px', borderRadius:'8px', zIndex:40, pointerEvents:'none', transformOrigin:'0 0'});
+  document.body.append(ghost); el.style.visibility = 'hidden'; const end = () => { ghost.remove(); el.style.visibility = ''; };
+  const an = ghost.animate([{transform:`translate(${a.left-z.left}px,${a.top-z.top}px) scale(${a.width/z.width})`},{transform:'none'}], {duration:420, easing:'cubic-bezier(.2,.85,.25,1)'}); an.onfinish = an.oncancel = end;
+}
+document.addEventListener('keydown', e => {
+  if(e.key!=='ArrowDown' || !VN.from || S.view!==VN.from || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || $('mbg').classList.contains('show') || $('cmenu').classList.contains('show')) return;
+  const t = e.target; if(t.isContentEditable || /^(TEXTAREA|SELECT|INPUT)$/.test(t.tagName) && !/^(checkbox|radio)$/.test(t.type)) return;
+  e.preventDefault(); e.stopImmediatePropagation(); vnBack();
+}, true);
 addEventListener('resize', () => paintSec());
 document.addEventListener('keydown', e => {  // en Inicio: ← → para pasar los discos, ↑ (o Enter) para abrir, espacio para buscar
   if(S.view!=='home' || !VN.root || !VN.root.isConnected || !VN.list.length || e.metaKey || e.ctrlKey || e.altKey || $('mbg').classList.contains('show') || $('cmenu').classList.contains('show')) return;
@@ -3706,7 +3721,7 @@ async function colReset(ev, c){ ev.preventDefault(); ev.stopPropagation(); const
   await savePref('col_w', w); renderTable(); }
 async function tcSave(){ const v = [...document.querySelectorAll('.tcx')].filter(c=>c.checked).map(c=>c.value); closeModal(); await savePref('track_cols', v); renderTable(); }
 function sortBy(c){ if(SO.col===c) SO.dir=-SO.dir; else { SO.col=c; SO.dir=1; } renderTable(); }
-function show(v){ const other = v!==S.view; if(other) $('main').scrollTop = 0; if(v==='usb' && S.view!=='usb') usbInit(); if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn' && !(CX && CX.dirty)) cxInit(); if(v==='general' && S.view!=='general' && !(GX && GX.dirty)) gxInit(); S.view=v; S.q=''; render(); if(other && !calm()) $('main').animate([{opacity:0, transform:VN.flip?'none':'translateY(7px)'},{opacity:1, transform:'none'}], {duration:VN.flip?200:300, easing:'cubic-bezier(.2,.85,.25,1)'}); }
+function show(v){ const other = v!==S.view; if(other) VN.from = null; if(other) $('main').scrollTop = 0; if(v==='usb' && S.view!=='usb') usbInit(); if(v==='notices'){ if(S.view!=='notices') NT.list.forEach(x=>x.fresh=!x.seen); NT.open=[]; ntSeen(); setTimeout(ntPaint,0); } if(v==='rules' && S.view!=='rules') rvLoad(); if(v==='dups' && S.view!=='dups') ncLoad(); if(v==='plgroups' && S.view!=='plgroups'){ GST = null; grpStatusLoad(); } if(v==='gather' && S.view!=='gather') gatherLoad(); if(v==='dupclean' && S.view!=='dupclean') dcLoad(); if(v==='mik' && S.view!=='mik') mikInit(); if(v==='folders') fdLoad(); if(v==='rbchg') rbLoad(); if(v==='rblost' && S.view!=='rblost') lostLoad(); if(v==='rbgrid' && S.view!=='rbgrid' && !GR.data) gridLoad(); if(v==='rbbpm' && S.view!=='rbbpm' && !GR.data) gridLoad(); if(v==='noplaylist' && S.view!=='noplaylist') npLoad(); if(v==='suggest' && S.view!=='suggest' && !SG.data) sgLoad(); if(v==='meta' && S.view!=='meta' && !MD.data) mdLoad(); if(v==='rules' && S.view!=='rules') rulesInit(); if(v==='conn' && S.view!=='conn' && !(CX && CX.dirty)) cxInit(); if(v==='general' && S.view!=='general' && !(GX && GX.dirty)) gxInit(); S.view=v; S.q=''; render(); if(other && !calm()) $('main').animate([{opacity:0, transform:VN.flip?'none':'translateY(7px)'},{opacity:1, transform:'none'}], {duration:VN.flip?200:300, easing:'cubic-bezier(.2,.85,.25,1)'}); }
 
 // ---------- juntar toda tu música en tu carpeta de playlists (2.50.0) ----------
 let GA = {data:null, sel:new Set(), loading:false};

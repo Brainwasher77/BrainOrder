@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.67.1 (volver a los vinilos):** en una playlist abierta desde el cajón, ↓ vuelve a Inicio en el mismo disco, con el mismo grupo y orden.
+
 **2.67.0 (cajón de vinilos):** Inicio cambia las barras por un cajón de discos: arrastrar, trackpad, flechas (← →), Inicio/Fin o la barra para pasar; ↑, Enter o clic en el del frente para abrir; espacio para buscar; arriba, los grupos; abajo, orden y buscador. Cada carátula es un collage de 9 (4 o 1 si no hay tantas distintas) con las imágenes que traen dentro tus archivos, que solo se leen (`caratulas.py`). Lo dibuja la ventana y se guarda en la carpeta de soporte; se rehace solo si cambian las canciones. Mismo estilo en todo el programa y respeta «Reducir movimiento» de macOS. En Configuración → General se elige desde dónde suena una canción al escucharla: más adelante (salta la intro) o desde el inicio.
 
 **2.66.6 (Sin Mixed In Key):** una canción sale de esa lista cuando Mixed In Key escribe sus datos en el archivo. Las que no marca (duran más de 15 minutos, o ya se las mandaste y unos 10 minutos después el archivo sigue igual) pasan a un grupo aparte, dicen por qué y dejan de contar. Desde ahí las puedes mandar otra vez.
