@@ -681,7 +681,10 @@ def analyze(playlists, cfg, progress=None, alt=None):
             ex = extras(t["name"])
             # entre varias copias de la misma canción: la analizada con Mixed In Key primero (MIK no
             # vuelve a escribir en otra copia de algo que ya tiene en su colección)
-            rank = lambda f, ex=ex: (f.extras != ex, not _is_mik(f.path), not f.path.startswith(dest_s)) + _rank(f)
+            # empate total: la de duración más parecida; si no, por nombre (no según el orden en que el disco las entregue)
+            tdur = (t.get("duration_ms") or 0) / 1000
+            near = lambda f, tdur=tdur: (abs((duration(f.path) or tdur) - tdur) if tdur else 0, f.path)
+            rank = lambda f, ex=ex, near=near: (f.extras != ex, not _is_mik(f.path), not f.path.startswith(dest_s)) + _rank(f) + near(f)
             hdir = home.get(hk(t))  # None: solo está en listas (ver abajo)
             in_inbox = [m for m in matches if m.path.startswith(inbox_s)]
             owned = [m for m in matches if m not in in_inbox]
