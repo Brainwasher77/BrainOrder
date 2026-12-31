@@ -485,7 +485,7 @@ const SECS = [
   {k:'nueva', t:'Música nueva', i:'download', v:[['missing','Por descargar','nMissing'],['organize','Por organizar','nOrg'],['folders','Playlists nuevas','nFolders'],['noplaylist','Sin playlist','nNoPl'],['suggest','Sugerencias','nSug'],['foreign','De otros','nForeign']]},
   {k:'bib',   t:'Biblioteca', i:'library', v:[['stats','Estadísticas','nPct'],['meta','Datos incompletos','nMeta'],['mik','Sin Mixed In Key','nMik'],['dups','Duplicados','nDups'],['unify','Unificar repetidos','nUni'],['gather','Juntar tu música','nGather'],['dupclean','Vaciar _duplicados','nDupC']]},
   {k:'rb',    t:'Rekordbox', i:'disc', v:[['rbchg','Cambios','nRb'],['rblost','Perdidas','nLost'],['rbgrid','Grillas dudosas','nGrid'],['rbbpm','BPM por corregir','nBpm']]},
-  {k:'usb',   t:'USB para tocar', i:'usb', v:[['usb','USB para tocar','nUsb']]},
+  {k:'usb',   t:'USB', i:'usb', v:[['usb','USB','nUsb']]},
   {k:'act',   t:'Actividad', i:'bell', v:[['notices','Notificaciones','nNot'],['hist','Historial','nHist']]},
   {k:'conf',  t:'Configuración', i:'gear', v:[['general','General'],['conn','Conexiones','nConn'],['rules','Reglas','nRules']]},
 ];
@@ -3874,7 +3874,7 @@ function usbAll(on){ UB.sel = on ? null : new Set(); UB.res = null; usbPlan(); }
 function usbFold(id){ UB.closed.has(id)?UB.closed.delete(id):UB.closed.add(id); usbPaint(); }
 function usbView(){
   const busy = running('usb_sync'), v = usbVol(), p = UB.plan;
-  const head = `<div class="vhead"><h2>USB para tocar</h2><span class="sub">Lleva tus playlists de Rekordbox a una memoria, con sus carpetas, su orden, grillas y cues. Una sola copia de cada canción. <b style="color:var(--org)">En prueba:</b> revísala en tu equipo antes de tocar con ella.</span>
+  const head = `<div class="vhead"><h2>USB</h2><span class="sub">Lleva tus playlists de Rekordbox a una memoria, con sus carpetas, su orden, grillas y cues. Una sola copia de cada canción. <b style="color:var(--org)">En prueba:</b> revísala en tu equipo antes de tocar con ella.</span>
     <div class="sp"><button onclick="usbVols().then(usbPlan)" ${busy?'disabled':''}>${I.refresh} Revisar</button></div></div>`;
   const how = `<div class="box"><b>Cómo prepararla (una sola vez, borra lo que tenga)</b><br>Mac: Utilidad de Discos → Visualización → Mostrar todos los dispositivos → elige la memoria → Borrar → Formato <b>MS-DOS (FAT)</b>, Esquema <b>Registro de arranque principal (MBR)</b>.<br>Windows: clic derecho en la memoria → Formatear → <b>FAT32</b>.</div>`;
   if(UB.err) return head + `<div class="empty"><p>${esc(UB.err)}</p></div>`;

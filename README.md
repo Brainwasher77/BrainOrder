@@ -68,7 +68,7 @@ La barra de la izquierda tiene siete secciones; dentro de cada una, sus pantalla
 | **Música nueva** | Por descargar · Por organizar · Playlists nuevas · Sin playlist · Sugerencias · De otros |
 | **Biblioteca** | Estadísticas · Datos incompletos · Sin Mixed In Key · Duplicados · Unificar repetidos · Juntar tu música · Vaciar _duplicados |
 | **Rekordbox** | Cambios · Perdidas · Grillas dudosas · BPM por corregir |
-| **USB para tocar** | Tus playlists en una memoria |
+| **USB** | Tus playlists en una memoria |
 | **Actividad** | Notificaciones · Historial |
 | **Configuración** | General (carpetas, links, actualizaciones) · Conexiones (Spotify, Deezer, programas de DJ) · Reglas |
 
