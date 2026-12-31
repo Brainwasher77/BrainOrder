@@ -447,7 +447,7 @@ class Api:
             "rekordbox_running": rekordbox_sync.rekordbox_running(),
             "home": str(Path.home()),
             "pinned": self._cfg.get("pinned_paths", []),
-            "mik_hidden": self._cfg.get("mik_hidden") or [],
+            "mik_hidden": self._cfg.get("mik_hidden") or [], "mik_stuck": self._mik_stuck(),
             "inbox_count": self._inbox_count(),
             "rules": reglas.get(self._cfg),
             "setup_done": bool(self._cfg.get("setup_done")),
@@ -7590,10 +7590,39 @@ class Api:
         config.save(self._cfg)
         return self.mik_info()
 
+    MIK_WAIT = 600  # segundos que se le dan a Mixed In Key (más 20 s por canción mandada en la misma tanda)
+
+    @staticmethod
+    def _mik_stamp(p):
+        try:
+            st = os.stat(p)
+            return f"{st.st_size}:{int(st.st_mtime)}"
+        except OSError:
+            return None
+
+    def _mik_stuck(self):
+        """Canciones que mandaste a Mixed In Key y cuyo archivo sigue igual después de un rato: Mixed In Key no escribió
+        nada en él (no la analizó, o la reconoció de su colección). No van a salir solas de la lista: se ponen aparte.
+        Si el archivo cambia, vuelve a contar como las demás. -> [ruta]"""
+        import time
+        now = time.time()
+        return [p for p, v in (self._cfg.get("mik_sent") or {}).items()
+                if now - v.get("t", 0) >= v.get("wait", self.MIK_WAIT) and self._mik_stamp(p) == v.get("s")]
+
+    def _mik_note_sent(self, paths):
+        import time
+        now, wait = int(time.time()), self.MIK_WAIT + 20 * len(paths)
+        with config.CFG_LOCK:
+            old = {p: v for p, v in (self._cfg.get("mik_sent") or {}).items() if self._mik_stamp(p) == v.get("s")}
+            # otra vez la misma sin cambios: ya se sabe que no la marca, sigue aparte mientras lo intenta
+            self._cfg["mik_sent"] = {**{p: {"t": now, "wait": wait, "s": self._mik_stamp(p)} for p in paths}, **old}
+        config.save(self._cfg)
+
     def mik_info(self):
+        stuck = self._mik_stuck()
         app = self._mik_app()
         return {"ok": True, "app": app, "name": Path(app).stem if app else None,
-                "watching": len(getattr(self, "_mik_watch", {}) or {})}
+                "watching": len(set(getattr(self, "_mik_watch", {}) or {}) - set(stuck)), "stuck": stuck}
 
     def mik_hide(self, paths, hide=True):
         """Ocultar (o volver a mostrar) canciones en «Sin Mixed In Key». No toca los archivos."""
@@ -7709,6 +7738,7 @@ class Api:
             config.log(f"Mixed In Key: {e!r}")
             return {"ok": False, "error": f"No pude abrir Mixed In Key: {e}"}
         self._mik_watch_start(paths)
+        self._mik_note_sent(paths)
         return {"ok": True, "sent": n, "app": Path(app).stem}
 
     def mik_reveal(self, paths):

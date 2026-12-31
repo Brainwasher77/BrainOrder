@@ -1332,24 +1332,45 @@ let MK = {sel:new Set(), pl:'', q:'', app:undefined};
 // tus archivos (uno por canción) que todavía no tienen key/energía de Mixed In Key
 // show=true: las que ocultaste. La lista y el contador del menú usan las visibles.
 function mikRows(show){
-  show = show === undefined ? !!MK.showHidden : !!show;
-  return memo('mik' + (show ? 'H' : '') + ':' + (S.mikHiddenV||0), () => {
+  const stuck = show === 'stuck';  // las que Mixed In Key no marca: aparte y sin contar
+  show = stuck ? false : show === undefined ? !!MK.showHidden : !!show;
+  return memo('mik' + (stuck ? 'S' : show ? 'H' : '') + ':' + (S.mikHiddenV||0), () => {
     const by = new Map();
     for(const pl of S.analysis||[]){
       if(pl.pending || pl.ignored) continue;
       for(const r of pl.tracks){
         if(!r.source || r.mik || !!(S.mikHidden && S.mikHidden.has(r.source)) !== show) continue;
+        if(!show && !!mikWhy(r) !== stuck) continue;
         let x = by.get(r.source);
-        if(!x){ x = {source:r.source, id:r.id, name:r.name, artists:r.artists||[], key:r.key, bpm:r.bpm, status:r.status, pls:[]}; by.set(r.source, x); }
+        if(!x){ x = {source:r.source, id:r.id, name:r.name, artists:r.artists||[], key:r.key, bpm:r.bpm, status:r.status, why:mikWhy(r), dur:r.duration_ms, pls:[]}; by.set(r.source, x); }
         if(!x.pls.includes(pl.name)) x.pls.push(pl.name);
       }
     }
     return [...by.values()].sort((a,b) => (a.artists[0]||'').localeCompare(b.artists[0]||'', 'es') || a.name.localeCompare(b.name, 'es'));
   });
 }
+// por qué Mixed In Key no la va a marcar: pasa de 15 minutos, o ya se la mandaste y el archivo sigue igual (2.66.6)
+const MIK_MAX = 15.5 * 60000;
+function mikWhy(r){ return (r.duration_ms||0) > MIK_MAX ? 'long' : S.mikStuck && S.mikStuck.has(r.source) ? 'sent' : ''; }
+function mikStuckSet(list){ S.mikStuck = new Set(list||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1; }
+function mikStuckBox(){
+  if(MK.showHidden) return '';
+  const rows = mikRows('stuck'); if(!rows.length) return '';
+  const len = x => x.dur ? `${Math.floor(x.dur/60000)}:${String(Math.floor(x.dur/1000)%60).padStart(2,'0')}` : '';
+  return `<div class="box" style="margin-top:16px"><b>Mixed In Key no marca ${rows.length===1?'esta canción':`estas ${rows.length} canciones`}</b>
+    <div class="art" style="margin:4px 0 8px">No cuentan como pendientes. En BrainOrder y en tus programas de DJ funcionan igual, solo que sin los datos de Mixed In Key.</div>
+    ${rows.map(x => `<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)">${pvBtn(x)}
+      <div style="flex:1;min-width:0"><div>${esc(x.name)}</div><div class="art">${esc(x.artists.join(', '))} · ${x.why==='long'
+        ? `dura ${len(x)}: Mixed In Key no suele analizar las de más de 15 minutos`
+        : 'ya se la mandaste y no escribió nada en el archivo'}</div></div>
+      <button class="ghost" onclick="reveal(${jsq(x.source)})">Ver archivo</button>
+      <button class="ghost" onclick="mikAgain(${jsq(x.source)})">Mandar otra vez</button></div>`).join('')}
+    ${rows.some(x => x.why==='sent') ? '<div class="art" style="margin-top:8px">Para que Mixed In Key la vuelva a analizar de verdad, quítala primero de su colección y después toca «Mandar otra vez». Si escribe sus datos en el archivo, sale sola de aquí.</div>' : ''}</div>`;
+}
+async function mikAgain(p){ MK.sel = new Set([p]); await mikSend(); }
 function IS_WIN_UI(){ return /^[A-Za-z]:[\\/]/.test(S.home||''); }
 async function mikChoose(){ const r = await api().mik_choose(); if(r.ok){ MK.app = r.app ? r.name : null; toast(r.app ? `Listo: uso <b>${esc(r.name)}</b>.` : 'No quedó elegido.', !r.app); renderMain(); } else if(!r.cancel) toast(esc(r.error), true); }
-async function mikInit(){ MK.sel = new Set(); try{ const r = await api().mik_info(); MK.app = r.app ? r.name : null; MK.watching = r.watching; }catch(e){ MK.app = null; } if(S.view==='mik') renderMain(); mikTwins(); }
+async function mikInit(){ MK.sel = new Set(); try{ const r = await api().mik_info(); MK.app = r.app ? r.name : null; MK.watching = r.watching; mikStuckSet(r.stuck); }catch(e){ MK.app = null; } if(S.view==='mik') renderMain(); mikTwins(); }
 // copias ya analizadas con Mixed In Key que quedaron apartadas en _duplicados
 async function mikTwins(){ try{ const r = await api().mik_recover(false); if(r.ok){ MK.twins = r.count; if(S.view==='mik') renderMain(); } }catch(e){} }
 async function mikRecover(){
@@ -1383,7 +1404,7 @@ function mikView(){
     : nHid ? `<a class="lnk" onclick="mikShowHidden(true)">Ver ocultas (${nHid})</a>` : '';
   if(!all.length) return head + (MK.showHidden
     ? `<div class="empty"><h3>No hay canciones ocultas</h3><p>${hidLink}</p></div>`
-    : `<div class="empty"><h3>Todo analizado con Mixed In Key</h3><p>Las canciones de tus playlists ya tienen su key y energía.${nHid?` Ocultaste ${nHid} que no quieres analizar. ${hidLink}`:''}</p></div>`);
+    : `<div class="empty"><h3>Todo analizado con Mixed In Key</h3><p>Las canciones de tus playlists ya tienen su key y energía.${nHid?` Ocultaste ${nHid} que no quieres analizar. ${hidLink}`:''}</p></div>` + mikStuckBox());
   const appMsg = MK.app === undefined ? '' : MK.app
     ? `<span class="art">Se abren en <b>${esc(MK.app)}</b> y quedan en su lista para analizar. <a class="lnk" onclick="mikChoose()">Cambiar</a></span>`
     : `<span style="color:var(--org)">No encontré Mixed In Key en este computador: te muestro los archivos en ${IS_WIN_UI()?'el Explorador':'Finder'} para que los arrastres.</span> <button onclick="mikChoose()">Buscar Mixed In Key…</button>`;
@@ -1407,8 +1428,8 @@ function mikView(){
     ${hidLink || MK.showHidden ? `<div style="margin:-2px 0 8px">${MK.showHidden?'<b>Ocultas</b>: no cuentan en «Sin Mixed In Key». ':''}${hidLink}</div>` : ''}
     <div style="margin:-2px 0 10px">${appMsg}${MK.watching?` <span class="art">· Esperando a que Mixed In Key termine ${MK.watching} canción(es)…</span>`:''}</div>
     ${MK.twins ? `<div class="box" style="display:flex;gap:12px;align-items:center;margin-bottom:10px"><span style="flex:1">${I.refresh} <b>${MK.twins}</b> ${MK.twins===1?'tiene':'tienen'} otra copia <b>ya analizada</b> con Mixed In Key, apartada en <code>_duplicados</code>. Recupérala${MK.twins===1?'':'s'} y no tienes que volver a analizar.</span><button class="primary" onclick="mikRecover()">Recuperar ${MK.twins}</button></div>` : ''}
-    <div class="art" style="margin:-4px 0 10px">¿En Mixed In Key ya salen analizadas y aquí no? Mixed In Key reconoce canciones que ya tenía en su colección y no vuelve a escribir sus datos en el archivo. Hay que obligarlo a analizarlas de nuevo: en Mixed In Key quítalas de su colección y vuelve a mandarlas desde aquí. Al escribir sus datos en el archivo, salen solas de esta lista.</div>
-    ${rows.length ? `<table data-ts="mik"><tr><th></th><th>Canción</th><th>Playlists</th><th>Key / BPM</th><th>Archivo</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}: filtra por playlist o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}`;
+    <div class="art" style="margin:-4px 0 10px">¿En Mixed In Key ya salen analizadas y aquí no? Mixed In Key reconoce canciones que ya tenía en su colección y no vuelve a escribir sus datos en el archivo. Hay que obligarlo a analizarlas de nuevo: en Mixed In Key quítalas de su colección y vuelve a mandarlas desde aquí. Al escribir sus datos en el archivo, salen solas de esta lista. Si después de unos 10 minutos el archivo sigue igual, la canción pasa a un grupo aparte y deja de contar.</div>
+    ${rows.length ? `<table data-ts="mik"><tr><th></th><th>Canción</th><th>Playlists</th><th>Key / BPM</th><th>Archivo</th></tr>${tb}</table>${rows.length>600?`<div class="art">Mostrando 600 de ${rows.length}: filtra por playlist o busca.</div>`:''}` : '<div class="empty"><h3>Nada con ese filtro</h3></div>'}` + mikStuckBox();
 }
 function mikSum(){
   const n = MK.sel.size, el = $('mkSel'), b = $('mkGo'), h = $('mkHide');
@@ -1436,12 +1457,12 @@ async function mikSend(){
     return;
   }
   MK.watching = (MK.watching||0) + r.sent; MK.sel = new Set(); renderMain();
-  toast(`${I.keys} ${r.sent} canción(es) mandadas a <b>${esc(r.app)}</b>. Dale analizar allá; cuando termine, salen solas de esta lista (y la key, energía y hot cues pasan a tus programas de DJ al Organizar).`);
+  toast(`${I.keys} ${r.sent} canción(es) mandadas a <b>${esc(r.app)}</b>. Dale analizar allá; cuando escriba sus datos en el archivo, salen solas de esta lista (y la key, energía y hot cues pasan a tus programas de DJ al Organizar).`);
 }
 async function mikRefresh(){
   const r = await api().mik_refresh();
   if(!r.ok){ taskErr(r); return; }
-  await applyAnalysis(r); render(); toast(`Listo: quedan ${mikRows().length} sin analizar.`);
+  await applyAnalysis(r); try{ const i = await api().mik_info(); MK.watching = i.watching; mikStuckSet(i.stuck); }catch(e){} render(); toast(`Listo: quedan ${mikRows().length} sin analizar.`);
 }
 window.onMikAnalyzed = async x => {
   MK.watching = x.left;
@@ -5550,12 +5571,12 @@ async function gxSave(){
   toast(`Carpetas guardadas. Descargas: <code>${esc(short(S.settings.inbox))}</code> (${S.inboxCount} archivo${S.inboxCount!==1?'s':''}).` + rootRenMsg(r && r.root_renamed));
 }
 async function stRefresh(){
-  const st = await api().get_state(S.rev ?? null); S.settings = {...st.settings, setup_done:!!st.setup_done}; S.inboxCount = st.inbox_count || 0; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
+  const st = await api().get_state(S.rev ?? null); S.settings = {...st.settings, setup_done:!!st.setup_done}; S.inboxCount = st.inbox_count || 0; S.mikStuck = new Set(st.mik_stuck||[]); S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
   if(st.analysis && (S.rev===undefined || st.rev >= S.rev)) setAnalysis(st.analysis, st.rev);
 }
 window.addEventListener('pywebviewready', async () => {
   const st = await api().get_state();
-  S.connected = st.connected; S.settings = st.settings; S.analysis = st.analysis; S.rev = st.rev; S.foreign = st.foreign || {}; S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
+  S.connected = st.connected; S.settings = st.settings; S.analysis = st.analysis; S.rev = st.rev; S.foreign = st.foreign || {}; S.mikStuck = new Set(st.mik_stuck||[]); S.mikHidden = new Set(st.mik_hidden||[]); S.mikHiddenV = (S.mikHiddenV||0) + 1;
   S.home = st.home || ''; S.win = !!st.win; S.inboxCount = st.inbox_count || 0; S.pinned = new Set(st.pinned || []); S.version = st.version || {};
   PREF = {...PREF, ...(st.ui||{})}; S.statsHidden = st.stats_hidden || []; S.plGroups = st.pl_groups || {}; S.groupsFolders = st.groups_folders; S.groupsDefault = st.groups_default || ''; S.spNews = st.spotify_news || []; S.spWatch = st.spotify_watch || {}; S.spPause = st.spotify_paused || null; S.spQueue = st.spotify_queue || 0; S.rbMik = st.rb_mik || {}; S.rules = st.rules || {}; S.formats = st.formats || []; S.sources = st.sources || {}; S.dests = st.destinations || {};
   ntLoad();

@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.66.6 (Sin Mixed In Key):** una canción sale de esa lista cuando Mixed In Key escribe sus datos en el archivo. Las que no marca (duran más de 15 minutos, o ya se las mandaste y unos 10 minutos después el archivo sigue igual) pasan a un grupo aparte, dicen por qué y dejan de contar. Desde ahí las puedes mandar otra vez.
+
 **2.66.5 (Deezer junto con Spotify):** en una playlist tuya de Spotify donde juntaste una de Deezer, la misma grabación (mismo código ISRC, o misma canción y duración) sale una sola vez. Las que vinieron de Deezer se pueden quitar, no se pierden al volver a analizar y, con **Pasarlas a Spotify**, se buscan y se agregan allá; las que Spotify no tiene se quedan en la playlist. Dos versiones de distinta duración siguen como repetidas para que tú decidas.
 
 **2.66.4 (repetida que no se quitaba):** en una playlist que se lee de Rekordbox, dos versiones de la misma canción se pueden ver con el mismo archivo. «Quitar las de más» no quitaba nada allá y el aviso volvía. Ahora sale de la playlist la versión que no se está usando (su archivo no se borra) y, si no se puede, te lo dice.
