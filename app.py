@@ -1107,6 +1107,7 @@ class Api:
                 if prog:
                     prog("Guardando el análisis…")
                 self._links_check(a)
+                self._mark_waiting(a)
                 self._attach_reports(a)
                 return self._save_analysis(a)
         self._sub_stage(0.0, 0.45)
@@ -1122,6 +1123,7 @@ class Api:
             if rows:  # mientras se buscaba en Deezer pudo llegar música: re-cruce con los archivos de ahora
                 a = self._compute(None)
             self._links_check(a)
+            self._mark_waiting(a)
             reportes.write_reports([p for p in a if focus is None or p["id"] in focus], self._cfg)
             self._attach_reports(a)
             self._progress(None, 1)
@@ -2449,15 +2451,20 @@ class Api:
         ready, dups = set(), set()
         for pl in analysis:
             for r in pl["tracks"]:
-                if r["status"] == "inbox" and r.get("source"):
+                if r["status"] == "inbox" and r.get("source") and not r.get("ask"):
                     ready.add(r["source"])
                 dups.update(r.get("inbox_dups") or [])
         dups -= ready
+        # parecidas a una que ya tienes pero con otra duración: esperan que decidas (no son «sin playlist»)
+        fkeys = {plataforma.path_key(f): f for f in files}
+        waiting = [(fkeys[plataforma.path_key(c["src"])], c["other"]) for c in mismo_nombre.alive(self._cfg)
+                   if plataforma.path_key(c["src"]) in fkeys]
+        wset = {f for f, _ in waiting}
         inbox = Path(self._cfg["inbox"])
         dest_root = Path(self._cfg["dest_root"])
         groups, loose = {}, []
         for f in files:
-            if f in ready or f in dups:
+            if f in ready or f in dups or f in wset:
                 continue
             try:
                 rel = Path(f).relative_to(inbox)
@@ -2474,8 +2481,10 @@ class Api:
                                "dest": str(dest), "dest_exists": dest.exists(),
                                "sample": [Path(x).name for x in fs[:4]]})
         fset = set(files)
-        rest = [f for f in files if f not in ready and f not in dups]
+        rest = [f for f in files if f not in ready and f not in dups and f not in wset]
         return {"count": n, "ready": len(ready & fset), "dups": len(dups & fset),
+                "waiting": [{"file": Path(f).name, "seconds": biblioteca.duration(f), "other": Path(o).name,
+                             "folder": Path(o).parent.name, "other_seconds": biblioteca.duration(o)} for f, o in waiting[:200]],
                 "groups": out_groups, "loose": loose, "similar": self._similar_downloads(rest, analysis),
                 "in_dj": self._downloads_in_dj(rest),
                 "analyzed": sum(1 for p in analysis if not p.get("pending")),
@@ -6562,6 +6571,16 @@ class Api:
                 self._cfg["name_conflicts"] = mismo_nombre.merged(self._cfg, pairs)
             config.save(self._cfg)
             config.log(f"Mismo nombre y otra duración: {len(pairs)} por decidir")
+
+    def _mark_waiting(self, analysis):
+        """Descargas que se parecen a una que ya tienes y duran distinto: no cuentan como «por organizar», esperan que
+        decidas."""
+        try:
+            have = {(plataforma.path_key(c["src"]), plataforma.path_key(c["other"])) for c in mismo_nombre.alive(self._cfg)}
+            self._name_ask([(s, o) for s, o in mismo_nombre.mark(analysis, self._cfg["inbox"])
+                            if (plataforma.path_key(s), plataforma.path_key(o)) not in have])
+        except Exception as e:
+            config.log(f"descargas que esperan decisión: {e!r}")
 
     def name_conflicts(self):
         """Los que esperan tu decisión, con la duración de cada uno."""

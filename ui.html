@@ -838,7 +838,7 @@ function rowsOf(pid){
   if(!pid) return allRows();
   return memo('rows:'+pid, () => { const pl=(S.analysis||[]).find(p=>p.id===pid); return pl ? pl.tracks.map(t=>({...t, pl})) : []; });
 }
-function toOrganize(pid){ return memo('org:'+(pid||''), () => { const seen=new Set(); return rowsOf(pid).filter(r => r.status==='inbox' && !seen.has(r.source) && seen.add(r.source)); }); }
+function toOrganize(pid){ return memo('org:'+(pid||''), () => { const seen=new Set(); return rowsOf(pid).filter(r => r.status==='inbox' && !r.ask && !seen.has(r.source) && seen.add(r.source)); }); }
 function dupList(pid){ return memo('dup:'+(pid||''), () => { const moves=new Set(toOrganize(pid).map(r=>r.source)); const m=new Map();
   for(const r of rowsOf(pid)) for(const d of (r.inbox_dups||[])) if(!moves.has(d) && !m.has(d)) m.set(d, r); return [...m].map(([path,r])=>({path,r})); }); }
 function orgAvail(){ return (S.inboxCount||0) > 0 || orgCount() > 0; }
@@ -5039,10 +5039,10 @@ let NC = {items:null, pick:{}};
 async function ncLoad(){ try{ const r = await api().name_conflicts(); NC.items = r.ok ? r.items : null; }catch(e){ NC.items = null; } if(S.view==='dups') render(); }
 function ncBox(){
   const L = NC.items||[]; if(!L.length) return '';
-  const side = (x,t) => `<div style="flex:1;min-width:220px"><div class="art">${t}</div><b class="mono">${x.seconds?mmss(x.seconds):'duración desconocida'}</b> <span class="art">${esc(x.ext.toUpperCase())} · ${mb(x.size)}</span><div class="art" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis" onclick="reveal(${jsq(x.path)})">${I.folder} ${esc(x.folder)}</div></div>`;
-  return `<div class="box warn" style="margin-bottom:14px"><b>${L.length}</b> con el mismo nombre y distinta duración. No moví ninguna: elige qué hacer.
+  const side = (x,t) => `<div style="flex:1;min-width:220px"><div class="art">${t}</div>${x.fname?`<div style="overflow-wrap:anywhere">${esc(x.fname)}</div>`:''}<b class="mono">${x.seconds?mmss(x.seconds):'duración desconocida'}</b> <span class="art">${esc(x.ext.toUpperCase())} · ${mb(x.size)}</span><div class="art" style="cursor:pointer;overflow:hidden;text-overflow:ellipsis" onclick="reveal(${jsq(x.path)})">${I.folder} ${esc(x.folder)}</div></div>`;
+  return `<div class="box warn" style="margin-bottom:14px"><b>${L.length}</b> con el mismo nombre, o que parecen la misma canción, y distinta duración. No moví ninguna: elige qué hacer.
     <div style="max-height:420px;overflow:auto;margin-top:10px">${L.slice(0,200).map((c,i)=>`<div style="border-top:1px solid var(--line);padding:10px 0"><b>${esc(c.name)}</b>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">${side(c.other,'La que ya está')}${side(c.src,'La que llega')}</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:6px 0">${side({...c.other, fname: base(c.other.path).toLowerCase()!==c.name.toLowerCase() ? base(c.other.path) : ''},'La que ya está')}${side(c.src,'La que llega')}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${[['other','Dejar la que ya está'],['src','Dejar la que llega'],['both','Son versiones distintas: las dos']].map(([k,t])=>`<button class="${NC.pick[c.src.path]===k?'pick on':'ghost'}" onclick="ncPick(${i},'${k}')">${t}</button>`).join('')}</div></div>`).join('')}</div>
     <div class="actions"><button class="warn" ${running('name_resolve')||!Object.keys(NC.pick).length?'disabled':''} onclick="ncGo()">Aplicar ${Object.keys(NC.pick).length||''}</button></div>
     <div class="art">La que no se queda va a _duplicados y se puede deshacer en Historial.</div></div>`;
@@ -5172,6 +5172,9 @@ async function askOrganizeAll(){
     <p><b>${ib.count}</b> archivo${ib.count!==1?'s':''} en <code>${esc(base(S.settings.inbox))}</code>.</p>
     <div class="box">${I.ok} <b>${rows.length}</b> coinciden con canciones de tus playlists analizadas: se mueven a su carpeta (${dests} carpeta${dests!==1?'s':''}).
       ${dups.length?`<br>${I.folder} <b>${dups.length}</b> ya las tenías: se apartan en <code>_duplicados</code>.`:''}</div>
+    ${(ib.waiting||[]).length?`<div class="box warn">${I.help} <b>${ib.waiting.length}</b> ${ib.waiting.length===1?'espera':'esperan'} que decidas: ${ib.waiting.length===1?'se parece a una que ya tienes, pero dura':'se parecen a otras que ya tienes, pero duran'} distinto. Organizar no ${ib.waiting.length===1?'la':'las'} toca.
+      ${ib.waiting.slice(0,4).map(w=>`<div style="margin-top:8px"><div>${esc(w.file)}${w.seconds?` <span class="art">(${pvFmt(w.seconds)})</span>`:''}</div><div class="art">Ya tienes ${esc(w.other)}${w.other_seconds?` (${pvFmt(w.other_seconds)})`:''} en ${esc(w.folder)}</div></div>`).join('')}${ib.waiting.length>4?`<div class="art" style="margin-top:6px">y ${ib.waiting.length-4} más</div>`:''}
+      <div style="margin-top:10px"><button class="primary" onclick="closeModal();show('dups')">Decidir ahora</button></div></div>`:''}
     ${(ib.in_dj||[]).length?`<div style="margin:10px 0 4px;font-weight:600">${I.sliders} Ya están en tus playlists de tu programa de DJ <span class="art">— por eso no son de ninguna playlist de BrainOrder</span></div>
       <div style="border:1px solid var(--line);border-radius:8px">${ib.in_dj.map((d,k)=>`<div class="oxrow" style="padding:6px 10px;align-items:center">
         <div style="min-width:0;flex:1"><div><b>${esc(d.name)}</b> <span class="art">en ${esc(d.label)} · ${d.count} de tus descargas${d.total>d.count?` (de ${d.total} canciones)`:''}</span></div>
@@ -5235,8 +5238,7 @@ async function organize(){
   try{ const st = await api().get_state(S.rev ?? null); S.inboxCount = st.inbox_count || 0; }catch(e){}
   render();
   const f = r.files; let msg = `<b>${f.moved}</b> movidas a su carpeta, ${f.duplicates} repetidas apartadas en _duplicados`;
-  if((f.kept_similar||[]).length) msg += `<br>${I.shield} ${f.kept_similar.length} se parecían a una que ya tienes pero duran distinto: <b>no</b> se apartaron (se guardan las dos).`;
-  if(f.ask) msg += `<br><span style="color:var(--org)">${I.help} ${f.ask} tienen el mismo nombre que otra pero duran distinto: <a class="lnk" onclick="show('dups')">decide cuál se queda</a>.</span>`;
+  if(f.ask) msg += `<br><span style="color:var(--org)">${I.help} ${f.ask===1?'1 se parece a otra que ya tienes pero dura':f.ask+' se parecen a otras que ya tienes pero duran'} distinto: <a class="lnk" onclick="show('dups')">decide cuál se queda</a>.</span>`;
   if(r.extra) msg += `<br><b>${r.extra.moved}</b> sin playlist movidas a la carpeta elegida` + (r.extra.duplicates?`, ${r.extra.duplicates} ya existían (a _duplicados)`:'');
   if(f.errors.length) msg += `, <span style="color:var(--miss)">${f.errors.length} errores</span>`;
   msg += folderRenMsg(r.folder_rename) + mirrorMsg(r.mirror) + djSummary(r.dj);

@@ -30,7 +30,7 @@ def plan(analysis):
     moves, dups = {}, set()
     for pl in analysis:
         for r in pl["tracks"]:
-            if r["status"] == "inbox" and r["source"]:
+            if r["status"] == "inbox" and r["source"] and not r.get("ask"):  # ask: espera que decidas (mismo_nombre)
                 moves.setdefault(r["source"], r["dest_dir"])
             dups.update(r.get("inbox_dups") or [])
     dups -= set(moves)
@@ -69,8 +69,7 @@ def organize(analysis, cfg, progress=None):
     moved, to_dups, errors = 0, 0, []
     journal = []  # (origen, destino) para poder deshacer
     dup_of = {}   # descarga apartada (ruta original) -> la copia que se queda (para Rekordbox y el Historial)
-    kept = []     # se parecían pero NO son la misma grabación: no se apartan
-    conflicts = []  # (descarga, la que ya está): mismo nombre y otra duración, tú decides
+    conflicts = []  # (descarga, la que ya está): parecen la misma y duran distinto, tú decides
     total = len(moves) + len(dups)
     n = 0
 
@@ -124,14 +123,14 @@ def organize(analysis, cfg, progress=None):
                     to_duplicates(src_p, k)
                     to_dups += 1
                 else:
-                    kept.append({"file": src_p.name, "as": None, "why": f"se parece a «{Path(k).name}» pero dura distinto"})
+                    conflicts.append((str(src_p), str(k)))  # dura distinto: se pregunta (antes volvía a salir siempre)
         except Exception as e:
             errors.append(f"{src_p.name}: {e}")
             log(f"Error moviendo duplicado {src}: {e}")
 
-    log(f"Organizar: {moved} movidos, {to_dups} a _duplicados, {len(kept)} parecidas que se quedan, {len(errors)} errores")
+    log(f"Organizar: {moved} movidos, {to_dups} a _duplicados, {len(conflicts)} esperan que decidas, {len(errors)} errores")
     return {"moved": moved, "duplicates": to_dups, "errors": errors, "journal": journal, "dup_of": dup_of,
-            "kept_similar": kept, "conflicts": conflicts}
+            "conflicts": conflicts}
 
 
 def relocate(ops, cfg, progress=None):
