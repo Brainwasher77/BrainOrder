@@ -1,5 +1,5 @@
 {
-  "version": "2.68.1",
-  "build": 167,
-  "notes": "Teclado nuevo. En los vinilos: ← → para pasar, espacio para abrir, y al escribir se va directo al buscador. Dentro de una playlist: ↑ ↓ escoge la canción y la pone a sonar, Enter la pausa y espacio vuelve a los vinilos."
+  "version": "2.69.0",
+  "build": 168,
+  "notes": "BrainOrder en tu celular: vincúlalo en Configuración → Celular y organiza tu música aunque el computador esté apagado y sin internet. Clasifica deslizando, pasa tus vinilos con el dedo y mueve, quita o cambia de puesto canciones. Los cambios se hacen aquí cuando abras BrainOrder, con Rekordbox cerrado."
 }

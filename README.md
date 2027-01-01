@@ -70,7 +70,7 @@ La barra de la izquierda tiene siete secciones; dentro de cada una, sus pantalla
 | **Rekordbox** | Cambios · Perdidas · Grillas dudosas · BPM por corregir |
 | **USB** | Tus playlists en una memoria |
 | **Actividad** | Notificaciones · Historial |
-| **Configuración** | General (carpetas, links, actualizaciones) · Conexiones (Spotify, Deezer, programas de DJ) · Reglas |
+| **Configuración** | General (carpetas, links, actualizaciones) · Celular (código QR y cambios que llegaron) · Conexiones (Spotify, Deezer, programas de DJ) · Reglas |
 
 Debajo están siempre tus playlists. Con **⌘K** (Ctrl K en Windows) vas a cualquier playlist, sección o acción escribiendo su nombre. En cada playlist, lo que se usa de vez en cuando está en **Más**.
 
@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.69.0 (celular):** Configuración → Celular muestra un código QR para abrir BrainOrder en tu celular (ver «BrainOrder en el celular»).
+
 **2.68.1 (teclado):** en los vinilos, ← → pasa, espacio (o Enter) abre y escribir va directo al buscador. En una playlist, ↑ ↓ escoge la canción y la pone a sonar (con la flecha hundida suena donde pares), Enter pausa o sigue y espacio vuelve al cajón, en el disco de esa playlist. En las demás pantallas el espacio sigue pausando. Reemplaza las teclas de 2.67.0 y 2.67.1.
 
 **2.68.0 (Liquid Glass):** segundo tema, se elige en Configuración → General → Apariencia (`theme`: `grafito` o `glass`). El fondo es la carátula del disco del frente, o de la playlist abierta, muy desenfocada; su brillo se ajusta para que el texto siempre se lea. El cajón de vinilos se dibuja en un lienzo con la perspectiva calculada por la app, porque WebKit en Mac pintaba planos los giros 3D. Inicio usa todo el ancho.
@@ -236,6 +238,16 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 **2.58.2:** **Cambios en Rekordbox** ya no se queda con la misma lista: las playlists que ya son de BrainOrder (las que agregaste desde Rekordbox y pasaron a la carpeta de su grupo, o las que tienen el mismo nombre que una de BrainOrder) entran solas a la foto y dejan de salir como «Creaste la playlist». Solo quedan las de verdad nuevas y las vacías repetidas. Y «Aplicar» aplica lo que se ve en cada lista (sin tocarla = «Dejar solo en Rekordbox»); antes, si no la cambiabas, no se mandaba nada.
 
 **Clic derecho en una playlist** (lista de la izquierda): **⚖️ Comparar con…** (canciones en común, solo en cada una, % de parecido, artistas compartidos, fechas, BPM/keys; las playlists para elegir se ordenan por nombre, fecha de creación, canciones agregadas hace poco, cantidad o más en común; con pestañas, buscador, Copiar y atajo para fusionar; no cambia nada), **Renombrar**, **🔁 Quitar las que ya están en otra** (marcas una o varias playlists —salen ordenadas por cuántas canciones tienen en común, con número y %—. Con una eliges en cuál de las dos se quedan las comunes. Con varias se desmantela la playlist en la que hiciste clic derecho: sus canciones que estén en alguna de las marcadas salen de ella, también en Spotify, y se quedan en esas; lo demás no se toca. Enter marca la resaltada y Cmd/Ctrl+Enter lo hace; sus archivos pasan a la carpeta de la que se las queda (con varias, la primera según tu prioridad en Reglas) y una copia repetida de la misma grabación va a `_duplicados`; sirve para ir disolviendo playlists de a poco; también desde Comparar con «Dejar las comunes en una sola»), **Fusionar con otra** (con las mismas opciones: 🔀 Todo o 🔁 Solo las que tienen en común), **🙈 Ocultar de mis estadísticas** (no cuenta en tus números ni en faltantes, pero se sigue organizando; se vuelve a mostrar igual o desde Estadísticas) o **Eliminar**, en todas partes: BrainOrder, su carpeta, Spotify, Rekordbox, Traktor, Serato, Engine DJ y M3U (los programas deben estar cerrados; se respaldan antes). Renombrar pasa sus archivos a la carpeta con el nombre nuevo. Fusionar agrega las canciones que falten a la otra playlist (también en Spotify), pasa sus archivos a esa carpeta (las repetidas a `_duplicados`) y elimina la primera. Eliminar la quita en todas partes y ordena sus archivos (los que están en otras playlists van a la carpeta de esas; el resto a `_Playlists eliminadas/<nombre>`) o los deja donde están: la música nunca se borra y todo se puede deshacer en Historial. La carpeta vieja no queda rezagada: lo que choca por nombre va a `_duplicados` y la basura del sistema se limpia; si algo no se puede mover, te avisa y esa carpeta no se toma como «playlist nueva». Si Spotify está en pausa, allá queda en la cola; al fusionar, mientras tanto las canciones ya se ven en la otra playlist con sus archivos (no parece que se hubieran borrado), y varias fusiones hacia la misma playlist se suman en la cola en vez de reemplazarse. Deezer y los archivos exportados no dejan cambiarse desde una app: el cambio queda en BrainOrder y tus programas.
+
+## BrainOrder en el celular
+En **Configuración → Celular → Vincular mi celular** sale un código QR. Apúntale la cámara, abre el link y agrégalo a tu pantalla de inicio. El celular guarda una copia de tu catálogo y funciona sin internet y con el computador apagado:
+- **Clasificar:** desliza a la derecha para mandar una canción sin playlist a la sugerida, a la izquierda para saltarla.
+- **Playlists:** tus vinilos; dentro de cada una puedes mover, quitar o cambiar de puesto canciones.
+- **Cambios:** lo que falta por aplicar, con Deshacer.
+
+Los cambios se hacen cuando abras BrainOrder en el computador, con tus programas de DJ cerrados, y quedan en el Historial. Nunca se borra música. Si quitas más de 20 canciones de una vez, se confirma en el computador; si algo ya había cambiado, se avisa que no se pudo.
+
+A la nube solo sube información cifrada (nombres de playlists y canciones, BPM, key, energía, género y carátulas), nunca tu música ni sus carpetas. La llave está en el código QR: no lo compartas. **Desvincular** borra el buzón de la nube.
 
 ## Playlists nuevas en Spotify
 Cuando creas una playlist en Spotify, BrainOrder la encuentra sola, lee sus canciones, las cruza con tu música y te avisa cuántas te faltan por descargar: en la esquina de la app, en Inicio y con una notificación de macOS o Windows si la ventana no está al frente. Revisa al abrir y cada 30 minutos (Música nueva → Playlists nuevas: 15 min, 30 min, 1 h o 3 h, o apagarlo) y también al recargar la lista o Analizar todo.
