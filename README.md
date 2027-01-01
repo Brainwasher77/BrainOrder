@@ -245,7 +245,7 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 En **Configuración → Celular → Vincular mi celular** sale un código QR. Apúntale la cámara, abre el link y agrégalo a tu pantalla de inicio. El celular guarda una copia de tu catálogo y funciona sin internet y con el computador apagado:
 - **Clasificar:** desliza a la derecha para mandar una canción sin playlist a la sugerida, a la izquierda para saltarla.
 - **Playlists:** tus vinilos; dentro de cada una puedes mover, quitar o cambiar de puesto canciones.
-- **Escuchar:** ▶ suena 30 segundos de Deezer o Apple Music (con internet). Si no tienen esa canción, no suena otra.
+- **Escuchar:** ▶ suena 30 segundos de Deezer o Apple Music (con internet). En Clasificar las tres próximas se cargan antes (medio mega cada una, más si viene de Apple Music) y, si vienes escuchando, al clasificar o saltar suena la siguiente. Si no tienen esa canción, no suena otra.
 - **Grupos:** dentro de una playlist, «Poner en un grupo»: uno que ya tienes o uno nuevo.
 - **Pendientes:** repetidas (escoges cuál se queda; las demás van a `_duplicados`), lo que falta por descargar y las playlists nuevas de Spotify.
 - **Cambios:** lo que falta por aplicar, con Deshacer.

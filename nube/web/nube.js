@@ -14,7 +14,8 @@ export function keyFrom(text) { const m = /(?:#k=|^\s*)([A-Za-z0-9_-]{43})\s*$/.
 export async function keys(key) {
   const k = await crypto.subtle.importKey('raw', unb64(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const h = async (w) => new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode('brainorder-movil-1:' + w)));
-  return { box: hex(await h('buzon')).slice(0, 32), token: hex(await h('entrada')), enc: await h('cifrado') };
+  const sha = async (t) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t)))), token = hex(await h('entrada'));
+  return { box: hex(await h('buzon')).slice(0, 32), token, enc: await h('cifrado'), ear: await sha('escuchar:' + await sha(token)) };  // ear: pase que solo sirve para escuchar
 }
 
 export function seal(key, data, name) {
@@ -44,7 +45,7 @@ export class Nube {
     const { k, t, to, from, n, after, name, sp } = o;
     await this.call('PUT', '/cambios/' + o.id, seal(this.k.enc, JSON.stringify({ k, t, to, from, n, after, sp: sp && sp.did ? 1 : undefined, name: String(name || '').slice(0, 200) }), 'cambio:' + o.id));
   }
-  async listen(a, t) { return (await this.call('GET', `/escuchar?a=${encodeURIComponent(a)}&t=${encodeURIComponent(t)}`)).json(); }
+  sound(a, t) { return `/api/${this.k.box}/sonido?e=${this.k.ear}&a=${encodeURIComponent(a || '')}&t=${encodeURIComponent(t)}`; }
   async withdraw(id) { await this.call('DELETE', '/cambios/' + id); }
 }
 

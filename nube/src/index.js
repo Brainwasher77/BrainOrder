@@ -1,6 +1,6 @@
 // Buzón de BrainOrder Móvil. Guarda texto cifrado y nada más: el catálogo que sube el computador y los cambios que
 // manda el celular. La llave viaja en el código QR y nunca llega aquí, así que este servicio no puede leer tu música.
-import { fragment } from './fragmento.js';
+import { fragment, sound } from './fragmento.js';
 
 const ID = /^[0-9a-f]{32}$/, TOKEN = /^[0-9a-f]{64}$/, NAME = /^(catalogo|caratulas(-[0-9a-f])?)$/, VERSION = /^[0-9a-f]{16}$/, OP = /^[0-9a-f]{24}$/;
 const B64 = /^[A-Za-z0-9_-]+$/;
@@ -26,6 +26,11 @@ async function text(req, max) {
 
 async function api(req, env, path) {
   const db = env.DB, [box, what, a, b] = path, m = req.method, now = Date.now();
+  if (what === 'sonido' && m === 'GET' && ID.test(box || '')) {  // el reproductor no puede mandar la llave de entrada: trae un pase que solo sirve para escuchar
+    const q = new URL(req.url).searchParams, t = (q.get('t') || '').slice(0, 200), row = await db.prepare('SELECT token FROM buzones WHERE id = ?').bind(box).first();
+    if (!row || !t || !same(q.get('e') || '', await hash('escuchar:' + row.token))) return fail(401, 'entrada');
+    return await sound((q.get('a') || '').slice(0, 200), t, /^bytes=\d*-\d*$/.test(req.headers.get('range') || '') ? req.headers.get('range') : '') || fail(404, 'sin fragmento');
+  }
   const token = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   if (!ID.test(box || '') || !TOKEN.test(token)) return fail(401, 'entrada');
   const th = await hash(token), row = await db.prepare('SELECT token, visto FROM buzones WHERE id = ?').bind(box).first();

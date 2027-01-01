@@ -34,9 +34,22 @@ function ambient(k) {
 }
 
 // ---------- preescucha (30 segundos de Deezer o Apple Music, con internet) ----------
+// En iPhone solo suena lo que arranca dentro del mismo toque: nada de esperar antes de play(). Las próximas canciones se
+// traen antes de que las toques; si todavía no llegó, suena directo desde la nube mientras baja.
 const au = new Audio(); au.preload = 'auto';
-let LIS = { id: null, st: '', n: 0 }, primed = false;
-const silence = () => { const b = new Uint8Array(44 + 800), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 836, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, 800, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
+let LIS = { id: null, st: '', n: 0 }, warmT = 0;
+const SND = new Map(), skey = (a, t) => (a || '') + '\n' + t;
+function warm(a, t) {
+  const k = skey(a, t), old = SND.get(k); if (old && old.st !== 'err') { SND.delete(k); SND.set(k, old); return old.p; }
+  const x = { st: 'load', url: '', code: 0 }; SND.set(k, x);
+  x.p = (async () => {
+    try { const r = await fetch(CLOUD.sound(a, t), { signal: AbortSignal.timeout(20000) }); if (!r.ok) { x.code = r.status; x.st = r.status === 404 ? 'no' : 'err'; await r.body?.cancel(); } else { x.url = URL.createObjectURL(await r.blob()); x.st = 'ok'; } } catch (e) { x.st = 'err'; }
+    return x;
+  })();
+  for (const [q, y] of SND) { if (SND.size <= 12) break; if (y.st === 'load' || y.url && au.src === y.url) continue; if (y.url) URL.revokeObjectURL(y.url); SND.delete(q); }
+  return x.p;
+}
+const warmSoon = (list) => { clearTimeout(warmT); if (CLOUD && !document.hidden && !navigator.connection?.saveData) warmT = setTimeout(async () => { for (const [a, t] of list) await warm(a, t); }, 250); };
 function lisMark() {
   const p = LIS.st === 'on' || LIS.st === 'off' ? Math.min(1, au.currentTime / (au.duration || 30)) : 0;
   for (const el of main.querySelectorAll('[data-sid]')) {
@@ -46,21 +59,21 @@ function lisMark() {
   }
 }
 function lisStop() { if (!LIS.id) return; LIS = { id: null, st: '', n: LIS.n + 1 }; au.pause(); lisMark(); }
-async function listen(id, artist, title) {
+function listen(id, artist, title, auto) {
+  const tell = (m) => { if (!auto) say(m); };  // la que sigue sola no tapa el «Deshacer»
   if (LIS.id === id && LIS.st === 'on') { au.pause(); LIS.st = 'off'; return lisMark(); }
   if (LIS.id === id && LIS.st === 'off') { LIS.st = 'on'; lisMark(); return au.play().catch(() => lisStop()); }
   if (LIS.id === id) return lisStop();
-  const n = LIS.n + 1; LIS = { id, st: 'load', n }; au.pause();
-  if (!primed) { primed = true; au.src = silence(); au.play().catch(() => {}); }  // iOS solo deja sonar lo que empieza con tu toque
-  lisMark();
-  try {
-    const r = await CLOUD.listen(artist, title); if (LIS.n !== n) return;
-    au.src = r.url; await au.play(); if (LIS.n !== n) return;
-    LIS.st = 'on'; lisMark();
-  } catch (e) {
-    if (LIS.n !== n) return; lisStop();
-    say(e.code === 0 ? 'Para escuchar hace falta internet.' : e.code === 404 ? 'Deezer y Apple Music no tienen un fragmento de esta.' : 'No se pudo escuchar esta canción.');
-  }
+  const x = SND.get(skey(artist, title)), n = LIS.n + 1, mine = () => LIS.n === n, on = () => { if (mine()) { LIS.st = 'on'; lisMark(); } };
+  if (x?.st === 'no') { lisStop(); return tell('Deezer y Apple Music no tienen un fragmento de esta.'); }
+  LIS = { id, st: 'load', n }; lisMark();
+  au.src = x?.st === 'ok' ? x.url : CLOUD.sound(artist, title);
+  au.play().then(on, async () => {  // no arrancó directo: se baja completa y se intenta de nuevo
+    if (!mine()) return;
+    const y = await warm(artist, title); if (!mine()) return;
+    if (y.st !== 'ok') { lisStop(); return tell(y.st === 'no' ? 'Deezer y Apple Music no tienen un fragmento de esta.' : y.code ? 'Deezer y Apple Music no contestan. Prueba en un momento.' : 'Para escuchar hace falta internet.'); }
+    au.src = y.url; au.play().then(on, () => { if (mine()) { lisStop(); tell('Ya quedó lista: toca ▶ otra vez.'); } });
+  });
 }
 au.ontimeupdate = () => { if (LIS.st === 'on') lisMark(); };
 au.onended = () => { if (LIS.st === 'on') lisStop(); };
@@ -129,7 +142,7 @@ async function sync() {
 const NAV = [['vin', 'disc', 'Playlists'], ['cls', 'cls', 'Clasificar'], ['todo', 'todo', 'Pendientes'], ['cam', 'chg', 'Cambios']];
 function paint(keep) {
   const top = keep ? main.querySelector('.scroll')?.scrollTop : 0;
-  cancelAnimationFrame(raf); if (!keep) lisStop();
+  cancelAnimationFrame(raf);
   $('nav').hidden = !KEY || !CAT;
   if (!KEY) return viewLink();
   if (!CAT) return viewWait();
@@ -137,7 +150,7 @@ function paint(keep) {
   $('nav').innerHTML = NAV.map(([k, i, t]) => `<button type="button" data-a="go" data-v="${k}" ${UI.scr === k ? 'aria-current="page"' : ''}>${I(i)}${t}${k === 'cam' && n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</button>`).join('');
   ({ cls: viewCls, todo: viewTodo, vin: UI.open && P(UI.open) ? viewPl : viewVin, cam: viewCam })[UI.scr]();
   const s = main.querySelector('.scroll'); if (s && top) s.scrollTop = top;
-  if (LIS.id) lisMark();
+  if (LIS.id) { if ([...main.querySelectorAll('[data-sid]')].some((e) => e.dataset.sid === LIS.id)) lisMark(); else lisStop(); }  // redibujar no corta lo que suena
 }
 function viewLink(msg) {
   ambient('BrainOrder'); main.innerHTML = `<div class="empty" style="padding-bottom:40px"><h2>Vincula tu computador</h2><p>En BrainOrder, abre Configuración → Celular y apunta la cámara de este celular al código.</p>
@@ -166,10 +179,12 @@ function viewCls() {
   <div class="sug">${sg[0] ? `<button class="go" data-a="cls" data-p="${esc(sg[0][0])}"><span style="min-width:0">${w(sg[0])}</span>${I('go')}</button>` : `<button class="go" data-a="pick"><span><b>Elegir playlist…</b><small>No hay una que se le parezca</small></span>${I('go')}</button>`}
   ${sg[1] ? `<div class="two">${sg.slice(1, 3).map((x) => `<button class="soft" data-a="cls" data-p="${esc(x[0])}">${w(x)}</button>`).join('')}</div>` : ''}
   <div class="two">${sg[0] ? '<button class="pl" data-a="pick">Otra playlist…</button>' : '<span></span>'}<button class="pl mute" data-a="skip">Saltar</button></div></div></div>`;
+  warmSoon(q.slice(0, 3).map((x) => [x.a, x.t]));
   swipe($('deck'), $('card'), () => (sg[0] ? classify(sg[0][0]) : (pick('¿En cuál va?', classify), true)), skip);
 }
 let flying = false;
-function fly(dir, then) { const c = $('card'); if (!c || flying) return; if (calm()) { then(); return; } flying = true; c.style.transition = 'transform .24s var(--ease),opacity .24s'; c.style.transform = `translateX(${dir * 120}vw) rotate(${dir * 18}deg)`; c.style.opacity = 0; setTimeout(() => { flying = false; then(); }, 220); }
+function follow(then) { const was = LIS.st === 'on' || LIS.st === 'load'; then(); const q = was && UI.scr === 'cls' && queue()[0]; if (q && LIS.id !== q.i) listen(q.i, q.a, q.t, true); }  // si venías escuchando, suena la siguiente
+function fly(dir, then) { const c = $('card'); if (!c || flying) return; if (calm()) { follow(then); return; } flying = true; c.style.transition = 'transform .24s var(--ease),opacity .24s'; c.style.transform = `translateX(${dir * 120}vw) rotate(${dir * 18}deg)`; c.style.opacity = 0; setTimeout(() => { flying = false; follow(then); }, 220); }
 function classify(pid) { const s = queue()[0]; if (!s || !P(pid)) return; const name = P(pid).n; fly(1, () => change({ k: 'cls', t: s.i, to: pid, name: s.t }, `En ${name}`)); return false; }
 function skip() { const s = queue()[0]; if (s) fly(-1, () => { UI.skip = UI.skip.filter((x) => x !== s.i).concat(s.i); paint(); }); }
 let drag = null;
@@ -324,6 +339,9 @@ const A = {
   act: (d) => { const f = acts[+d.i][1]; shut(); f(); },
   forget: () => { const n = OPS.filter((o) => !o.del && o.s === 'local').length; sheet('¿Desvincular este celular?', [[n ? `Desvincular y perder ${plural(n, 'cambio sin enviar', 'cambios sin enviar')}` : 'Desvincular', forget, 'bad'], ['Cancelar', () => {}]]); },
 };
+// en las listas, la búsqueda empieza apenas apoyas el dedo (2 bytes: la canción baja al tocar)
+const songOf = (d) => look().songs[d.a === 'playx' ? +d.x : P(UI.open)?.t[+d.i]];
+document.addEventListener('pointerdown', (e) => { const b = e.target.closest('.row [data-a=play],.row [data-a=playx]'), s = b && songOf(b.dataset); if (s && CLOUD && !SND.has(skey(s[S.a], s[S.t]))) fetch(CLOUD.sound(s[S.a], s[S.t]), { headers: { range: 'bytes=0-1' } }).catch(() => {}); }, { passive: true });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset); });
 async function forget() { await guarda.clear(); KEY = CLOUD = CAT = null; OPS = []; HIST = []; META = {}; COV = {}; SPBACK = []; await SP.load(); V = null; history.replaceState(null, '', '/'); paint(); }
 async function link(k) {
