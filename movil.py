@@ -20,7 +20,7 @@ import cifrado
 import config
 import plataforma
 
-URL = ""           # dirección de BrainOrder Móvil (se llena al publicarlo; cfg «movil_url» la cambia)
+URL = "https://brainorder.aurora773.workers.dev"  # la app del celular y su buzón (cfg «movil_url» la cambia)
 CHUNK = 1_300_000  # la nube guarda los paquetes en trozos
 FORMAT = 1
 BIG = 20           # quitar más de tantas canciones de una vez se confirma en el computador
