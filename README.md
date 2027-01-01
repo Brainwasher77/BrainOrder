@@ -160,6 +160,8 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 
 **2.58.1:** **Perdidas en Rekordbox**: las marcadas «Otra versión» (mismo título y artista, otra duración) ya no se quedan para siempre en la lista. En su fila eliges «🔀 Es la misma: unir con la otra» (la versión que tienes toma su lugar en sus playlists) o «🗑 Sacarla de la colección» (si el archivo ya no existe). Siguen sin tocarse solas. Rekordbox cerrado, con respaldo y Deshacer.
 
+**2.70.0 (celular completo):** preescucha, grupos, Pendientes (repetidas, por descargar y playlists nuevas), Spotify al instante (opcional) y carátulas que llegan por partes (ver «BrainOrder en el celular»).
+
 **2.69.0 (celular):** Configuración → Celular muestra un código QR para abrir BrainOrder en tu celular (ver «BrainOrder en el celular»).
 
 **2.68.1 (teclado):** en los vinilos, ← → pasa, espacio (o Enter) abre y escribir va directo al buscador. En una playlist, ↑ ↓ escoge la canción y la pone a sonar (con la flecha hundida suena donde pares), Enter pausa o sigue y espacio vuelve al cajón, en el disco de esa playlist. En las demás pantallas el espacio sigue pausando. Reemplaza las teclas de 2.67.0 y 2.67.1.
@@ -243,11 +245,15 @@ Cada canción tiene **▶** (playlists, faltantes, Comparar y clic derecho → E
 En **Configuración → Celular → Vincular mi celular** sale un código QR. Apúntale la cámara, abre el link y agrégalo a tu pantalla de inicio. El celular guarda una copia de tu catálogo y funciona sin internet y con el computador apagado:
 - **Clasificar:** desliza a la derecha para mandar una canción sin playlist a la sugerida, a la izquierda para saltarla.
 - **Playlists:** tus vinilos; dentro de cada una puedes mover, quitar o cambiar de puesto canciones.
+- **Escuchar:** ▶ suena 30 segundos de Deezer o Apple Music (con internet). Si no tienen esa canción, no suena otra.
+- **Grupos:** dentro de una playlist, «Poner en un grupo»: uno que ya tienes o uno nuevo.
+- **Pendientes:** repetidas (escoges cuál se queda; las demás van a `_duplicados`), lo que falta por descargar y las playlists nuevas de Spotify.
 - **Cambios:** lo que falta por aplicar, con Deshacer.
+- **Spotify al instante (opcional):** agrega `https://brainorder.aurora773.workers.dev/` a los Redirect URIs de tu app de Spotify y dale Conectar en Cambios. Mover y quitar canciones se ve en Spotify de una vez; el computador hace el resto después.
 
 Los cambios se hacen cuando abras BrainOrder en el computador, con tus programas de DJ cerrados, y quedan en el Historial. Nunca se borra música. Si quitas más de 20 canciones de una vez, se confirma en el computador; si algo ya había cambiado, se avisa que no se pudo.
 
-A la nube solo sube información cifrada (nombres de playlists y canciones, BPM, key, energía, género y carátulas), nunca tu música ni sus carpetas. La llave está en el código QR: no lo compartas. **Desvincular** borra el buzón de la nube.
+A la nube solo sube información cifrada (nombres de playlists y canciones, BPM, key, energía, género y carátulas), nunca tu música ni sus carpetas. Al tocar ▶, el título y el artista van sin cifrar a Deezer o Apple Music. Cada computador tiene su propio buzón; los que nadie usa en 120 días se borran y se crean de nuevo solos. La llave está en el código QR: no lo compartas. **Desvincular** borra el buzón de la nube.
 
 ## Playlists nuevas en Spotify
 Cuando creas una playlist en Spotify, BrainOrder la encuentra sola, lee sus canciones, las cruza con tu música y te avisa cuántas te faltan por descargar: en la esquina de la app, en Inicio y con una notificación de macOS o Windows si la ventana no está al frente. Revisa al abrir y cada 30 minutos (Música nueva → Playlists nuevas: 15 min, 30 min, 1 h o 3 h, o apagarlo) y también al recargar la lista o Analizar todo.

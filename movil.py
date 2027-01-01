@@ -24,7 +24,8 @@ URL = "https://brainorder.aurora773.workers.dev"  # la app del celular y su buz�
 CHUNK = 1_300_000  # la nube guarda los paquetes en trozos
 FORMAT = 1
 BIG = 20           # quitar más de tantas canciones de una vez se confirma en el computador
-OPS = ("cls", "mv", "rm", "ord")
+OPS = ("cls", "mv", "rm", "ord", "grp", "dup")
+FEATURES = 2       # lo que entiende este computador: 2 = también grupos, repetidas y lo que el celular ya hizo en Spotify
 _LOCK = threading.RLock()
 
 
@@ -177,8 +178,9 @@ def clean_op(op):
     if not isinstance(op, dict) or op.get("k") not in OPS:
         return False
     txt = lambda k, need=True: isinstance(op.get(k), str) and len(op[k]) <= 200 and (bool(op[k]) or not need)
-    need = {"cls": ("t", "to"), "mv": ("t", "from", "to"), "rm": ("t", "from"), "ord": ("t", "from")}[op["k"]]
+    need = {"cls": ("t", "to"), "mv": ("t", "from", "to"), "rm": ("t", "from"), "ord": ("t", "from"), "grp": ("from",), "dup": ("t", "to")}[op["k"]]
     return all(txt(k) for k in need) and (op["k"] != "ord" or txt("after", False)) and \
+        (op["k"] != "grp" or (txt("to", False) and len(op["to"]) <= 60 and op["to"].isprintable())) and \
         isinstance(op.get("n", 0), int) and 0 <= op.get("n", 0) < 1000
 
 
@@ -246,9 +248,11 @@ def suggest(song, profiles, top=3):
     return [[pid, w] for _, pid, w in sorted(out)[:top]]
 
 
-def catalog(analysis, groups, loose, editable, facts, results, can_order=lambda a: True):
+def catalog(analysis, groups, loose, editable, facts, results, can_order=lambda a: True, mine=lambda a: False,
+            dups=None, news=(), client_id=""):
     """El catálogo para el celular (un diccionario listo para JSON, sin rutas de archivos).
     loose: canciones sin playlist [{path, artist, title}]. editable(pl) -> ¿se le pueden agregar y quitar canciones?
+    mine(pl) -> ¿es tuya y de Spotify? dups: lo de dups_scan(). news: ids de playlists nuevas. client_id: de tu app de Spotify.
     can_order(pl) -> ¿se le puede cambiar el orden desde aquí? facts(ruta) -> {bpm, key, energy, genre}. results: lo que pasó con los cambios que mandó el celular."""
     songs, index, pls, profiles = [], {}, [], {}
     none = {"bpm": None, "key": None, "energy": None, "genre": None}
@@ -271,7 +275,8 @@ def catalog(analysis, groups, loose, editable, facts, results, can_order=lambda 
             rows.append(i)
         edit = bool(editable(a))
         pls.append({"i": a["id"], "n": a["name"], "g": groups.get(a["id"]) or "", "e": int(edit), "m": miss, "t": rows,
-                    "o": int(edit and a["id"] != "liked" and bool(can_order(a)))})
+                    "o": int(edit and a["id"] != "liked" and bool(can_order(a))),
+                    "s": int(bool(mine(a)))})
         if edit and a["id"] != "liked" and not a.get("list_only"):
             profiles[a["id"]] = _profile(prof)
     queue = []
@@ -280,7 +285,9 @@ def catalog(analysis, groups, loose, editable, facts, results, can_order=lambda 
         queue.append({"i": song_id(s["path"]), "t": s.get("title") or Path(s["path"]).stem, "a": s.get("artist") or "",
                       "b": _num(f["bpm"]), "k": f["key"] or "", "e": _num(f["energy"]), "g": f["genre"] or "",
                       "s": suggest({**f, "artist": s.get("artist")}, profiles)})
-    return {"v": FORMAT, "pls": pls, "songs": songs, "queue": queue, "res": results or {}}
+    here = {p["i"] for p in pls}
+    return {"v": FORMAT, "f": FEATURES, "dups": [dup_view(g) for g in (dups or [])[:150]],
+            "news": [i for i in news if i in here], "sp": client_id or "", "pls": pls, "songs": songs, "queue": queue, "res": results or {}}
 
 
 def _num(x):
@@ -295,6 +302,49 @@ def pack(cat):
     return json.dumps(cat, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
+# ---------------------------------------------------------------- repetidas
+def _dups_file():
+    return config.SUPPORT_DIR / "movil_repetidas.json"
+
+
+def dups_load():
+    """La última revisión de repetidas: {"t": cuándo, "scan": lo de duplicados.scan con un nombre fijo por grupo}"""
+    try:
+        d = json.loads(_dups_file().read_text("utf-8"))
+        return d if isinstance(d.get("scan"), dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def dups_save(scan, now):
+    groups = []
+    for g in scan.get("groups") or []:
+        key = "d" + hashlib.sha1("\n".join(sorted(plataforma.path_key(f["path"]) for f in g["files"])).encode("utf-8", "replace")).hexdigest()[:19]
+        groups.append({**g, "id": key})
+    config.write_atomic(_dups_file(), json.dumps({"t": now, "scan": {**scan, "groups": groups}}, ensure_ascii=False))
+
+
+def dup_alive(g):
+    """¿Siguen ahí los mismos archivos? (si moviste, cambiaste o apartaste alguno, ese grupo ya no vale)"""
+    try:
+        return len(g["files"]) > 1 and all(os.path.getsize(f["path"]) == f["size"] for f in g["files"])
+    except OSError:
+        return False
+
+
+def dup_view(g):
+    """Un grupo de repetidas para el celular: qué es cada archivo, sin decir dónde está."""
+    out = []
+    for f in g["files"]:
+        q = [(f.get("ext") or "").upper(), f"{f['bitrate']} kbps" if f.get("bitrate") else "", f"{f['size'] / 1e6:.1f} MB".replace(".", ",")]
+        used = [str(x) for x in f.get("used_by") or []]
+        info = ([f"{f['rb_cues']} cues"] if f.get("rb_cues") else []) + (["Mixed In Key"] if f.get("mik") else []) + \
+            ([", ".join(used[:2]) + (f" y {len(used) - 2} más" if len(used) > 2 else "")] if used else ["En ninguna playlist"])
+        out.append([song_id(f["path"]), " · ".join(x for x in q if x), " · ".join(info)])
+    return {"i": g["id"], "t": g["song"], "k": 1 if g["kind"] == "identicos" else 0, "w": g.get("why") or "",
+            "d": song_id(g["keep"]), "f": out}
+
+
 # ---------------------------------------------------------------- de cambios del celular a órdenes de BrainOrder
 def batches(ops):
     """Junta los cambios parecidos para hacerlos de una vez, sin alterar el resultado: las sueltas primero; cada «mover»
@@ -304,8 +354,9 @@ def batches(ops):
     cls = [o for o in ops if o["k"] == "cls"]
     if cls:
         out.append(("cls", None, cls))
+    extra = [(k, None, [o for o in ops if o["k"] == k]) for k in ("grp", "dup")]  # no se cruzan con los demás
     for o in ops:
-        if o["k"] == "cls":
+        if o["k"] in ("cls", "grp", "dup"):
             continue
         key = (o["from"], o.get("to")) if o["k"] in ("mv", "rm") else o["from"]
         for b in reversed(out):
@@ -320,7 +371,7 @@ def batches(ops):
                 break
         else:
             out.append((o["k"], key, [o]))
-    return out
+    return out + [b for b in extra if b[2]]
 
 
 def find_row(pl, tid, n=0):

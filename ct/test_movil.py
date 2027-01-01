@@ -32,10 +32,13 @@ b = ids(M.batches([op("1", "mv", "a", "A", "B"), op("2", "mv", "b", "A", "B"), o
                    op("5", "mv", "c", "A", "B"), op("6", "ord", "q", "A"), op("7", "ord", "r", "A"), op("8", "rm", "d", "A"), op("9", "mv", "a", "A", "B")]))
 assert b == [("cls", None, ["3"]), ("mv", ("A", "B"), ["1", "2", "5"]), ("mv", ("B", "C"), ["4"]), ("ord", "A", ["6", "7"]),
              ("rm", ("A", None), ["8"]), ("mv", ("A", "B"), ["9"])], b
+assert M.clean_op({"k": "grp", "from": "A", "to": ""}) and M.clean_op({"k": "dup", "t": "d", "to": "f", "sp": 1})
+assert [x[0] for x in M.batches([op("1", "dup", "d", to="f"), op("2", "grp", "A", "A", "Techno"), op("3", "rm", "a", "A"), op("4", "grp", "B", "B", "")])] == ["rm", "grp", "dup"]
 assert M.reorder(list("abcd"), [("d", None), ("a", "c")]) == list("dbca")
 assert M.reorder(list("abc"), [("z", None), ("a", "z"), ("b", "b")]) == list("abc")
 for bad in (None, {}, {"k": "borrar", "t": "x"}, {"k": "mv", "t": "x", "from": "A"}, {"k": "cls", "t": "", "to": "A"},
-            {"k": "rm", "t": "x", "from": "A", "n": -1}, {"k": "rm", "t": "x" * 300, "from": "A"}, {"k": "ord", "t": "x", "from": "A", "after": 3}):
+            {"k": "rm", "t": "x", "from": "A", "n": -1}, {"k": "rm", "t": "x" * 300, "from": "A"}, {"k": "ord", "t": "x", "from": "A", "after": 3},
+            {"k": "grp", "from": "A"}, {"k": "grp", "from": "A", "to": "x" * 61}, {"k": "grp", "from": "A", "to": "a\nb"}, {"k": "dup", "t": "d"}):
     assert not M.clean_op(bad), bad
 assert M.clean_op({"k": "ord", "t": "x", "from": "A", "after": ""}) and M.clean_op({"k": "mv", "t": "x", "from": "A", "to": "B", "n": 1})
 assert M.base_url({"movil_url": "https://brainorder.ejemplo.workers.dev/"}) == "https://brainorder.ejemplo.workers.dev"
@@ -155,6 +158,62 @@ k = next(iter(o._movil_cov))
 sig = o._movil_cov[k][0]
 assert not o.movil_cover_save(k, "otra", "")["ok"] and not o.movil_cover_save(k, sig, "aG9sYQ==")["ok"] and o.movil_cover_save(k, sig, "")["ok"]
 assert k not in [x["k"] for x in o.movil_covers_todo()["todo"]]
+# grupos: nuevo, el que ya existe con otra mayúscula, y quitarlo
+M.BIG = 20
+send(op("e1", "grp", pid["Salsa"], pid["Salsa"], "Fiesta"), op("e2", "grp", pid["Champeta"], pid["Champeta"], "otro"),
+     op("e3", "grp", pid["Champeta"], pid["Champeta"], "fiesta"), op("e4", "grp", "no", "no-existe", "X"))
+r = o.movil_sync()
+assert o._cfg["pl_groups"] == {pid["Salsa"]: "Fiesta", pid["Champeta"]: "Fiesta"}, o._cfg["pl_groups"]
+assert [x["ok"] for x in r["log"][:4]].count(False) == 1
+assert {p["n"]: p["g"] for p in json.loads(Nube.packs["catalogo"][1])["pls"]} == {"Salsa": "Fiesta", "Champeta": "Fiesta"}
+send(op("e5", "grp", pid["Salsa"], pid["Salsa"], ""))
+o.movil_sync()
+assert pid["Salsa"] not in o._cfg["pl_groups"]
+# repetidas: se queda la escogida, las otras van a _duplicados; si algo cambió, no se toca
+import duplicados  # noqa: E402
+import time  # noqa: E402
+a1, a2 = dest / "Salsa" / "Rumba - Siete.mp3", dest / "_Sin Playlist" / "Rumba - Siete copia.mp3"
+shutil.copyfile(a1, a2)
+fi = lambda p: {"path": str(p), "size": p.stat().st_size, "ext": "mp3", "bitrate": 320, "used_by": ["Salsa"], "rb_cues": 2, "mik": True, "in_rb": False}
+scan = {"groups": [{"id": "g0", "kind": "identicos", "song": "Rumba - Siete", "files": [fi(a1), fi(a2)], "keep": str(a1), "why": "la usan tus playlists"}], "dest": str(dest)}
+M.dups_save(scan, int(time.time()))
+o.movil_sync()
+raw = Nube.packs["catalogo"][1].decode()
+d = json.loads(raw)["dups"]
+assert len(d) == 1 and d[0]["d"] == M.song_id(str(a1)) and d[0]["f"][0][1].startswith("MP3 · 320 kbps") and "2 cues" in d[0]["f"][0][2] and str(TMP) not in raw, d
+send(op("f1", "dup", d[0]["i"], to="inventado"), op("f2", "dup", "no-existe", to=d[0]["d"]))
+n1 = len(files())
+r = o.movil_sync()
+assert not any(x["ok"] for x in r["log"][:2]) and len(files()) == n1
+send(op("f3", "dup", d[0]["i"], to=d[0]["d"]))
+r = o.movil_sync()
+assert r["log"][0]["ok"] and a1.exists() and not a2.exists() and any("_duplicados" in f for f in files()) and len(files()) == n1, (r["log"][0], files())
+assert json.loads(Nube.packs["catalogo"][1])["dups"] == []  # ya resuelta: no vuelve a salir
+# lo que el celular ya hizo en Spotify: se relee la playlist antes de agregar
+seen = []
+o.playlist_tracks_move = lambda *a: seen.append(a) or {"ok": True, "result": {}}
+tid = next(t["id"] for a in o._analysis() if a["name"] == "Salsa" for t in a["tracks"])
+send(op("h1", "mv", tid, pid["Salsa"], pid["Champeta"], sp=1))
+o.movil_sync()
+del o.playlist_tracks_move
+assert seen and seen[0][4] is True, seen
+# la nube borró el buzón por falta de uso: se crea de nuevo con la misma llave
+real, hit = Nube.status, []
+
+
+def gone(self):
+    if not hit:
+        hit.append(1)
+        e = M.MovilError("no")
+        e.code = 404
+        raise e
+    return real(self)
+
+
+Nube.status = gone
+assert not o.movil_sync()["error"] and hit
+Nube.status = real
+
 # una carátula que falta no frena a las demás: suben por partes, y solo la parte que cambió
 items = [(f"p{i}", "s") for i in range(40)]
 for kk, ss in items[:-1]:

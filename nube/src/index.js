@@ -4,7 +4,7 @@ import { fragment } from './fragmento.js';
 
 const ID = /^[0-9a-f]{32}$/, TOKEN = /^[0-9a-f]{64}$/, NAME = /^(catalogo|caratulas(-[0-9a-f])?)$/, VERSION = /^[0-9a-f]{16}$/, OP = /^[0-9a-f]{24}$/;
 const B64 = /^[A-Za-z0-9_-]+$/;
-const MAX_CHUNK = 1_400_000, MAX_CHUNKS = 12, MAX_OP = 4_000, MAX_OPS = 2_000, MAX_LIST = 200;
+const MAX_CHUNK = 1_400_000, MAX_CHUNKS = 12, MAX_OP = 4_000, MAX_OPS = 2_000, MAX_LIST = 200, DAY = 86_400_000, UNUSED = 120 * DAY;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
@@ -28,15 +28,16 @@ async function api(req, env, path) {
   const db = env.DB, [box, what, a, b] = path, m = req.method, now = Date.now();
   const token = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   if (!ID.test(box || '') || !TOKEN.test(token)) return fail(401, 'entrada');
-  const th = await hash(token), row = await db.prepare('SELECT token FROM buzones WHERE id = ?').bind(box).first();
+  const th = await hash(token), row = await db.prepare('SELECT token, visto FROM buzones WHERE id = ?').bind(box).first();
   if (!row) {
     if (m !== 'PUT' || what) return fail(404, 'sin buzon');
-    const n = await db.prepare('SELECT COUNT(*) AS n FROM buzones').first();
-    if (n.n >= +env.MAX_BUZONES) return fail(507, 'lleno');
+    const n = await db.prepare('SELECT COUNT(*) AS n, SUM(creado > ?) AS hoy FROM buzones').bind(now - DAY).first();
+    if (n.n >= +env.MAX_BUZONES || (n.hoy || 0) >= +env.NUEVOS_POR_DIA) return fail(507, 'lleno');
     await db.prepare('INSERT OR IGNORE INTO buzones (id, token, creado, visto) VALUES (?, ?, ?, ?)').bind(box, th, now, now).run();
     return json({ ok: true, nuevo: true });
   }
   if (!same(row.token, th)) return fail(401, 'entrada');
+  if (now - row.visto > DAY) await db.prepare('UPDATE buzones SET visto = ? WHERE id = ?').bind(now, box).run();
 
   if (!what) {
     if (m === 'PUT') return json({ ok: true });
@@ -116,7 +117,15 @@ async function api(req, env, path) {
   return fail(404, 'ruta');
 }
 
+/** Una vez al día: fuera los buzones sin uso en 120 días (el computador lo crea de nuevo si vuelve). */
+async function clean(db, now) {
+  const old = JSON.stringify((await db.prepare('SELECT id FROM buzones WHERE visto < ? LIMIT 50').bind(now - UNUSED).all()).results.map((x) => x.id));
+  await db.batch(['cambios', 'trozos', 'paquetes'].map((t) => db.prepare(`DELETE FROM ${t} WHERE buzon IN (SELECT value FROM json_each(?))`).bind(old))
+    .concat(db.prepare('DELETE FROM buzones WHERE id IN (SELECT value FROM json_each(?))').bind(old)));
+}
+
 export default {
+  async scheduled(ev, env) { await clean(env.DB, Date.now()); },
   async fetch(req, env) {
     const path = new URL(req.url).pathname.split('/').filter(Boolean);
     if (path[0] !== 'api') return env.ASSETS.fetch(req);

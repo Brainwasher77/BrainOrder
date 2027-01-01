@@ -6,6 +6,7 @@
   "compatibility_date": "2026-09-01",
   "assets": { "directory": "web", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "brainorder-buzon", "database_id": "635bae5e-c641-4fe4-98d6-7f50fe5489c2", "migrations_dir": "migrations" }],
-  "vars": { "MAX_BUZONES": "60" },
+  "vars": { "MAX_BUZONES": "60", "NUEVOS_POR_DIA": "15" },
+  "triggers": { "crons": ["17 8 * * *"] },  // limpia los buzones que nadie usa
   "observability": { "enabled": false }
 }

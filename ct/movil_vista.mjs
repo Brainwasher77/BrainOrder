@@ -32,6 +32,11 @@ assert.deepEqual(drop([m1, m2, other], m1.id).map((o) => o.id), [other.id]);
 assert.equal(ver(drop([m1], m1.id)), 'abcda|b|1');
 const v = vista(cat, []), P = v.pl.get('P');
 assert.equal(nth(v, P, 4), 1); assert.equal(afterOf(v, P, 2, 0), ''); assert.equal(afterOf(v, P, 2, 1), 'a'); assert.equal(afterOf(v, P, 0, 3), 'c');  // «d» falta por descargar: no cuenta
+// grupos y repetidas
+const g = { ...cat, dups: [{ i: 'd1', t: 'X', f: [] }, { i: 'd2', t: 'Y', f: [] }] };
+ops = add(add([], op('grp', 'P', 'P', 'Uno')), op('grp', 'P', 'P', 'Dos'));
+assert.equal(ops.length, 1); assert.equal(vista(g, ops).pl.get('P').g, 'Dos'); assert.equal(cat.pls[0].g, undefined);
+assert.equal(vista(g, [op('dup', 'd1', undefined, 'f')]).dups.map((d) => d.i).join(), 'd2'); assert.deepEqual(vista(cat, []).dups, []);
 const s = settle([m1, other], { [m1.id]: [0, 'porque no'] }); assert.equal(s.left.length, 1); assert.equal(s.done[0].w, 'porque no');
 assert.equal(JSON.stringify(cat), copy);  // el catálogo nunca se toca
 // una biblioteca grande se recalcula al instante

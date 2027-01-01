@@ -41,8 +41,8 @@ export class Nube {
     return JSON.parse(await inflate(unseal(this.k.enc, parts.join(''), `${name}:${v}`)));
   }
   async send(o) {
-    const { k, t, to, from, n, after, name } = o;
-    await this.call('PUT', '/cambios/' + o.id, seal(this.k.enc, JSON.stringify({ k, t, to, from, n, after, name: String(name || '').slice(0, 200) }), 'cambio:' + o.id));
+    const { k, t, to, from, n, after, name, sp } = o;
+    await this.call('PUT', '/cambios/' + o.id, seal(this.k.enc, JSON.stringify({ k, t, to, from, n, after, sp: sp && sp.did ? 1 : undefined, name: String(name || '').slice(0, 200) }), 'cambio:' + o.id));
   }
   async listen(a, t) { return (await this.call('GET', `/escuchar?a=${encodeURIComponent(a)}&t=${encodeURIComponent(t)}`)).json(); }
   async withdraw(id) { await this.call('DELETE', '/cambios/' + id); }

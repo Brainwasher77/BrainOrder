@@ -1,10 +1,11 @@
 // BrainOrder Móvil. Trabaja con la copia que mandó el computador: todo funciona sin internet.
 import { S, vista, nth, afterOf, add, drop, settle, norm } from './vista.js';
 import { Nube, keys, keyFrom, randomHex, guarda } from './nube.js';
+import * as SP from './spotify.js';
 
 const $ = (id) => document.getElementById(id), main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const ICON = { disc: '<circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.4"/>', cls: '<rect x="3" y="7" width="10" height="12" rx="2.4"/><path d="M8 3.5h8.5A2.5 2.5 0 0 1 19 6v9"/>', chg: '<path d="M7 18V4M3.5 7.5L7 4l3.5 3.5M15 4v14M11.5 14.5L15 18l3.5-3.5"/>', find: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L19 19"/>', back: '<path d="M13.5 5L7.5 11l6 6"/>', go: '<path d="M4 11h14M12 5l6 6-6 6"/>', dots: '<path d="M4.5 11h.01M11 11h.01M17.5 11h.01" stroke-width="3.4"/>', play: '<path d="M7 4.2v13.6a.8.8 0 0 0 1.2.7l10.4-6.8a.8.8 0 0 0 0-1.4L8.2 3.5A.8.8 0 0 0 7 4.2z"/>', pause: '<rect x="5" y="4" width="4.2" height="14" rx="1.2"/><rect x="12.8" y="4" width="4.2" height="14" rx="1.2"/>', wait: '<path d="M11 4a7 7 0 1 1-7 7"/>', tel: '<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>', cloud: '<path d="M6.5 17a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-.6A4.4 4.4 0 0 1 16 17z"/>', pc: '<rect x="4" y="4" width="14" height="10" rx="1.8"/><path d="M2 17.5h18"/>' };
+const ICON = { disc: '<circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.4"/>', cls: '<rect x="3" y="7" width="10" height="12" rx="2.4"/><path d="M8 3.5h8.5A2.5 2.5 0 0 1 19 6v9"/>', chg: '<path d="M7 18V4M3.5 7.5L7 4l3.5 3.5M15 4v14M11.5 14.5L15 18l3.5-3.5"/>', todo: '<path d="M4 6h.01M4 11h.01M4 16h.01" stroke-width="3"/><path d="M8.5 6H18M8.5 11H18M8.5 16H18"/>', find: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L19 19"/>', back: '<path d="M13.5 5L7.5 11l6 6"/>', go: '<path d="M4 11h14M12 5l6 6-6 6"/>', dots: '<path d="M4.5 11h.01M11 11h.01M17.5 11h.01" stroke-width="3.4"/>', play: '<path d="M7 4.2v13.6a.8.8 0 0 0 1.2.7l10.4-6.8a.8.8 0 0 0 0-1.4L8.2 3.5A.8.8 0 0 0 7 4.2z"/>', pause: '<rect x="5" y="4" width="4.2" height="14" rx="1.2"/><rect x="12.8" y="4" width="4.2" height="14" rx="1.2"/>', wait: '<path d="M11 4a7 7 0 1 1-7 7"/>', tel: '<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>', cloud: '<path d="M6.5 17a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-.6A4.4 4.4 0 0 1 16 17z"/>', pc: '<rect x="4" y="4" width="14" height="10" rx="1.8"/><path d="M2 17.5h18"/>' };
 const I = (n) => `<svg class="i" viewBox="0 0 22 22" aria-hidden="true">${ICON[n]}</svg>`;
 const PP = `<svg class="i f a" viewBox="0 0 22 22" aria-hidden="true">${ICON.play}</svg><svg class="i f b" viewBox="0 0 22 22" aria-hidden="true">${ICON.pause}</svg><svg class="i w" viewBox="0 0 22 22" aria-hidden="true">${ICON.wait}</svg>`;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -12,8 +13,8 @@ const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform 
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const plural = (n, a, b) => `${n.toLocaleString('es')} ${n === 1 ? a : b}`;
 
-let KEY = null, CLOUD = null, CAT = null, COV = {}, OPS = [], HIST = [], META = {};
-let V = null, UI = { scr: 'cls', open: null, grp: '', pos: 0, skip: [], q: '', shown: 0 }, NET = { busy: false, err: '', at: 0 };
+let KEY = null, CLOUD = null, CAT = null, COV = {}, OPS = [], HIST = [], META = {}, SPBACK = [];
+let V = null, UI = { scr: 'cls', todo: '', pick: {}, open: null, grp: '', pos: 0, skip: [], q: '', shown: 0 }, NET = { busy: false, err: '', at: 0 };
 const look = () => (V ||= vista(CAT, OPS));
 const P = (id) => look().pl.get(id);
 
@@ -67,7 +68,8 @@ au.onended = () => { if (LIS.st === 'on') lisStop(); };
 // ---------- cambios ----------
 let saving = 0;
 function commit(ops) { OPS = ops; V = null; guarda.set('ops', OPS).catch(() => say('El celular no pudo guardar ese cambio: ¿queda espacio?')); clearTimeout(saving); saving = setTimeout(sync, 1200); }
-function change(o, msg) { const id = randomHex(12); commit(add(OPS, { id, s: 'local', at: Date.now(), ...o })); const made = OPS.find((x) => x.id === id || (x.t === o.t && !x.del && x.k === o.k)); paint(); say(msg, made ? () => undo(made.id) : null); }
+const canDo = () => (CAT?.f || 1) >= 2;  // lo que entiende el computador: con una versión vieja no se ofrecen grupos ni repetidas
+function change(o, msg) { const id = randomHex(12); if (canDo() && CAT.sp && SP.on(CAT.sp)) { const p = SP.part(look(), o); if (p) o = { ...o, sp: p }; } commit(add(OPS, { id, s: 'local', at: Date.now(), ...o })); const made = OPS.find((x) => x.id === id || (x.t === o.t && !x.del && x.k === o.k)); paint(); say(msg, made ? () => undo(made.id) : null); }
 function undo(id) { const o = OPS.find((x) => x.id === id); commit(drop(OPS, id)); hush(); if (o && o.k === 'cls') UI.skip = UI.skip.filter((x) => x !== o.t); paint(); }
 let sayT = 0;
 function say(msg, back) { const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>${back ? '<button type="button">Deshacer</button>' : ''}`; if (back) t.querySelector('button').onclick = back; t.classList.add('on'); clearTimeout(sayT); sayT = setTimeout(hush, 4500); }
@@ -83,8 +85,14 @@ async function sync() {
   try {
     for (const o of OPS.slice()) {
       const now = OPS.find((x) => x.id === o.id); if (!now) continue;
+      if (now.s === 'local' && now.sp && !now.sp.tried) {  // primero Spotify; si falla, lo hace el computador
+        now.sp.tried = 1;
+        try { await SP.apply(now.t, now.sp); } catch (e) { if (!e.code) console.warn('Spotify', e.message); }
+        now.sp.did = now.sp.added || now.sp.gone ? 1 : 0; await guarda.set('ops', OPS);
+        if (!OPS.some((x) => x.id === now.id)) { if (now.sp.did) SPBACK.push({ t: now.t, p: now.sp }); continue; }
+      }
       if (now.del && now.s === 'nube') {
-        try { await CLOUD.withdraw(o.id); mark(o.id, () => []); }
+        try { await CLOUD.withdraw(o.id); if (now.sp?.did) SPBACK.push({ t: now.t, p: now.sp }); mark(o.id, () => []); }
         catch (e) { if (e.code === 409) { mark(o.id, (x) => [{ ...x, del: false, late: true }]); V = null; say('El computador ya estaba haciendo ese cambio.'); } else if (e.code !== 404) throw e; }
       } else if (now.s === 'local') {
         await CLOUD.send(now);
@@ -94,6 +102,7 @@ async function sync() {
         else mark(o.id, (x) => [{ ...x, s: 'nube' }]);
       }
     }
+    for (const x of SPBACK.slice()) { try { await SP.revert(x.t, x.p); SPBACK = SPBACK.filter((y) => y !== x); } catch (e) { if (e.code && e.code !== 429) { SPBACK = SPBACK.filter((y) => y !== x); say('No se pudo deshacer en Spotify: revisa esa canción allá.'); } } await guarda.set('spback', SPBACK); }
     const st = await CLOUD.status(), c = st.paquetes.catalogo;
     if (c && c[0] !== META.cat) { const cat = await CLOUD.get('catalogo', c); if (cat.v !== 1) throw Object.assign(new Error('version'), { code: -1 }); CAT = cat; META.cat = c[0]; META.at = Date.now(); V = null; await guarda.set('cat', CAT); changed = true; }
     if (CAT) { const { left, done } = settle(OPS, CAT.res); if (done.length) { OPS = left; HIST = done.reverse().concat(HIST).slice(0, 150); V = null; await guarda.set('hist', HIST); changed = true; const bad = done.filter((x) => !x.r).length; say(bad ? `${plural(bad, 'cambio no se pudo', 'cambios no se pudieron')} hacer: mira en Cambios.` : `${plural(done.length, 'cambio hecho', 'cambios hechos')} en el computador.`); } }
@@ -117,7 +126,7 @@ async function sync() {
 }
 
 // ---------- pantallas ----------
-const NAV = [['vin', 'disc', 'Playlists'], ['cls', 'cls', 'Clasificar'], ['cam', 'chg', 'Cambios']];
+const NAV = [['vin', 'disc', 'Playlists'], ['cls', 'cls', 'Clasificar'], ['todo', 'todo', 'Pendientes'], ['cam', 'chg', 'Cambios']];
 function paint(keep) {
   const top = keep ? main.querySelector('.scroll')?.scrollTop : 0;
   cancelAnimationFrame(raf); if (!keep) lisStop();
@@ -126,7 +135,7 @@ function paint(keep) {
   if (!CAT) return viewWait();
   const n = OPS.filter((o) => !o.del).length;
   $('nav').innerHTML = NAV.map(([k, i, t]) => `<button type="button" data-a="go" data-v="${k}" ${UI.scr === k ? 'aria-current="page"' : ''}>${I(i)}${t}${k === 'cam' && n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</button>`).join('');
-  ({ cls: viewCls, vin: UI.open && P(UI.open) ? viewPl : viewVin, cam: viewCam })[UI.scr]();
+  ({ cls: viewCls, todo: viewTodo, vin: UI.open && P(UI.open) ? viewPl : viewVin, cam: viewCam })[UI.scr]();
   const s = main.querySelector('.scroll'); if (s && top) s.scrollTop = top;
   if (LIS.id) lisMark();
 }
@@ -220,7 +229,7 @@ function openPl(id) { if (!id) return; UI.open = id; UI.q = ''; UI.pos = Math.ro
 // una playlist
 function viewPl() {
   const p = P(UI.open); ambient(p.i);
-  main.innerHTML = `<button class="back" data-a="close">${I('back')}Playlists</button><div class="plh"><div class="box"><div class="vin"></div>${cv(p.i, p.n)}</div><div style="min-width:0"><h1>${esc(p.n)}</h1><div class="mute num" style="margin-top:6px;font-size:14px">${p.g ? esc(p.g) + ' · ' : ''}${plural(p.t.length, 'canción', 'canciones')}</div>${p.e ? '' : '<div class="mute" style="font-size:13px;margin-top:2px">Solo para ver: no es tuya</div>'}</div></div>
+  main.innerHTML = `<button class="back" data-a="close">${I('back')}Playlists</button><div class="plh"><div class="box"><div class="vin"></div>${cv(p.i, p.n)}</div><div style="min-width:0"><h1>${esc(p.n)}</h1><div class="mute num" style="margin-top:6px;font-size:14px">${p.g ? esc(p.g) + ' · ' : ''}${plural(p.t.length, 'canción', 'canciones')}</div>${p.e ? '' : '<div class="mute" style="font-size:13px;margin-top:2px">Solo para ver: no es tuya</div>'}${canDo() ? `<button type="button" class="chip" data-a="group" data-p="${esc(p.i)}">${p.g ? 'Cambiar de grupo' : 'Poner en un grupo'}</button>` : ''}</div></div>
   <div class="scroll" id="ls">${p.t.length > 12 ? `<input class="field" id="pq" type="search" aria-label="Buscar en esta playlist" placeholder="Buscar canción o artista" value="${esc(UI.q)}" style="margin-bottom:6px">` : ''}<div id="rows"></div></div>`;
   const box = $('rows'), v = look(); let list = [], n = 0;
   const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><button type="button" class="tx" data-a="play" data-i="${i}" data-sid="${esc(i + ':' + s[0])}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small><span class="bar"><i></i></span></span></button><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
@@ -238,28 +247,60 @@ function songMenu(i) {
     ['Quitar de esta playlist', keep(() => change({ k: 'rm', ...o }, `Salió de ${p.n}`)), 'bad']].filter(Boolean));
 }
 
+// grupos
+function groupMenu(pid) {
+  const p = P(pid), set = (g) => change({ k: 'grp', t: pid, from: pid, to: g, name: p.n }, g ? `${p.n} pasó a ${g}` : `${p.n} quedó sin grupo`);
+  sheet(`Grupo de ${p.n}`, [...groups().filter((g) => g && g !== p.g).map((g) => [g, () => set(g), '', 0, plural(look().pls.filter((x) => x.g === g).length, 'playlist', 'playlists')]), ...(p.g ? [['Sin grupo', () => set('')]] : [])], 'Buscar o escribir un grupo nuevo',
+    (q) => { const g = q.replace(/\s+/g, ' ').trim().slice(0, 60); return g && !groups().some((x) => norm(x) === norm(g)) ? [`Crear «${g}»`, () => set(g)] : null; });
+}
+
+// pendientes: repetidas, por descargar y playlists nuevas
+const lacking = () => { const v = look(), m = new Map(); for (const p of v.pls) for (const x of p.t) if (!v.songs[x][S.has]) { if (!m.has(x)) m.set(x, []); if (!m.get(x).includes(p.n)) m.get(x).push(p.n); } return [...m].map(([x, n]) => ({ x, n, s: v.songs[x] })); };
+const dupsLeft = () => look().dups.filter((d) => !(META.nodup || []).includes(d.i));
+function viewTodo() {
+  ambient('BrainOrder'); const ds = dupsLeft(), miss = lacking(), news = look().news.map(P).filter(Boolean);
+  const tabs = [['dup', 'Repetidas', ds.length], ['miss', 'Por descargar', miss.length], ['news', 'Nuevas', news.length]]; if (!tabs.some((t) => t[0] === UI.todo)) UI.todo = (tabs.find((t) => t[2]) || tabs[0])[0];
+  const none = (t, d) => `<div style="text-align:center;padding:70px 20px"><h2 style="font-size:22px;letter-spacing:-.02em">${t}</h2><p class="mute" style="margin-top:8px">${d}</p></div>`;
+  main.innerHTML = `<div class="hd"><h1>Pendientes</h1></div><div class="tabs">${tabs.map(([k, t, n]) => `<button data-a="todo" data-v="${k}" aria-pressed="${k === UI.todo}">${t}${n ? ` <span class="num">${n.toLocaleString('es')}</span>` : ''}</button>`).join('')}</div><div class="scroll" id="ls" style="padding-top:10px"><div id="rows"></div></div>`;
+  const box = $('rows'); let n = 0;
+  if (UI.todo === 'dup') {
+    if (!canDo()) { box.innerHTML = none('Actualiza BrainOrder', 'Con la última versión en el computador, aquí decides cuál copia se queda.'); return; }
+    const card = (d) => `<section class="dup"><h2 class="el">${esc(d.t)}</h2><p class="mute">${d.k ? 'El mismo archivo, copiado' : 'La misma canción en archivos distintos'}</p>${d.f.map(([i, q, u]) => `<button type="button" class="ver" data-a="ver" data-d="${d.i}" data-f="${i}" aria-pressed="${(UI.pick[d.i] || d.d) === i}"><i></i><span><b>${esc(q)}</b><small>${esc(u)}</small>${i === d.d ? `<small class="best">Sugerida: ${esc(d.w)}</small>` : ''}</span></button>`).join('')}<div class="two"><button class="pl mute" data-a="nodup" data-d="${d.i}">Dejar todas</button><button class="soft mid" data-a="dup" data-d="${d.i}">Conservar esta</button></div></section>`;
+    const more = () => { box.insertAdjacentHTML('beforeend', ds.slice(n, n + 15).map(card).join('')); n += 15; };
+    if (ds.length) { box.innerHTML = '<p class="mute" style="font-size:14px;margin:0 0 12px">Las otras copias van a la carpeta _duplicados. Nunca se borran y puedes deshacerlo en el Historial.</p>'; more(); $('ls').onscroll = (e) => { const t = e.target; if (n < ds.length && t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(); }; } else box.innerHTML = none('No hay repetidas', 'BrainOrder las busca una vez al día en el computador.');
+  } else if (UI.todo === 'miss') {
+    const more = () => { box.insertAdjacentHTML('beforeend', miss.slice(n, n + 60).map(({ x, s, n: pn }) => `<div class="row"><button type="button" class="tx" data-a="playx" data-x="${x}" data-sid="m${x}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])} · ${esc(pn[0])}${pn.length > 1 ? ` y ${pn.length - 1} más` : ''}</small><span class="bar"><i></i></span></span></button><button class="dots" data-a="get" data-x="${x}" aria-label="Conseguir ${esc(s[S.t])}">${I('dots')}</button></div>`).join('')); n += 60; };
+    if (miss.length) { more(); $('ls').onscroll = (e) => { const t = e.target; if (n < miss.length && t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(); }; } else box.innerHTML = none('No falta nada', 'Tienes todas las canciones de tus playlists.');
+  } else box.innerHTML = news.length ? news.map((p) => `<button type="button" class="row" data-a="see" data-p="${esc(p.i)}"><span class="mcv">${cv(p.i, '')}</span><span class="tx" style="display:block"><b class="el">${esc(p.n)}</b><small>${plural(p.t.length, 'canción', 'canciones')}${p.m ? ` · <span class="miss">${p.m === 1 ? 'falta' : 'faltan'} ${p.m.toLocaleString('es')}</span>` : ''}</small></span>${I('go')}</button>`).join('') : none('Ninguna playlist nueva', 'Cuando crees una en Spotify y BrainOrder la lea, aparece aquí.');
+}
+function getMenu(x) {
+  const s = look().songs[x], q = encodeURIComponent(`${s[S.a].split(',')[0]} ${s[S.t]}`), go = (u) => () => { open(u, '_blank', 'noopener'); };
+  sheet(s[S.t], [['Buscar en Deezer', go(`https://www.deezer.com/search/${q}`)], ...(/^[A-Za-z0-9]{22}$/.test(s[0]) ? [['Abrir en Spotify', go(`https://open.spotify.com/track/${s[0]}`)]] : []), ['Copiar nombre', () => navigator.clipboard.writeText(`${s[S.a]} - ${s[S.t]}`).then(() => say('Copiado.'), () => say('No se pudo copiar.'))]]);
+}
+
 // cambios
 function viewCam() {
   ambient('BrainOrder');
   const ops = OPS.filter((o) => !o.del), local = ops.filter((o) => o.s === 'local').length, n = ops.length, name = (id) => P(id)?.n || 'una playlist';
-  const say = (o) => ({ cls: `Agregar a ${name(o.to)}`, mv: `${name(o.from)} → ${name(o.to)}`, rm: `Quitar de ${name(o.from)}`, ord: `Nuevo puesto en ${name(o.from)}` })[o.k];
+  const say = (o) => ({ cls: `Agregar a ${name(o.to)}`, mv: `${name(o.from)} → ${name(o.to)}`, rm: `Quitar de ${name(o.from)}`, ord: `Nuevo puesto en ${name(o.from)}`, grp: o.to ? `Pasa al grupo ${o.to}` : 'Queda sin grupo', dup: 'Conservar una copia' })[o.k];
   const [t, d] = NET.err === 'off' ? ['Este celular ya no está vinculado', 'Muestra el código otra vez en BrainOrder → Configuración → Celular y vuelve a vincularlo.']
     : !n ? ['No hay cambios por aplicar', 'Lo que organices aquí aparece en esta lista.']
       : local ? [`${plural(local, 'cambio guardado', 'cambios guardados')} en el celular`, 'Se envían solos cuando haya internet.']
         : [`${plural(n, 'cambio listo', 'cambios listos')} en la nube`, 'Se aplican cuando abras BrainOrder en el computador, con Rekordbox cerrado.'];
   main.innerHTML = `<div class="hd"><h1>Cambios</h1></div><div class="scroll"><div class="panel"><div class="way"><div class="on"><span>${I('tel')}</span>Celular</div><i class="${n && !local ? 'on' : ''}"></i><div class="${n && !local ? 'on' : ''}"><span>${I('cloud')}</span>Nube</div><i></i><div><span>${I('pc')}</span>Computador</div></div><h2>${t}</h2><p>${d}</p></div>
-  ${ops.slice().reverse().map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small ${o.k === 'rm' ? 'class="miss"' : ''}>${esc(say(o))}</small></div>${o.late ? '<small>Haciéndose…</small>' : `<button class="undo" data-a="undo" data-id="${o.id}" aria-label="Deshacer: ${esc(o.name)}">Deshacer</button>`}</div>`).join('')}
-  ${HIST.length ? `<h2 class="sec">Ya resueltos</h2>${HIST.slice(0, 60).map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small>${esc(say(o))}</small>${o.w || !o.r ? `<small style="color:var(--${o.r ? 'org' : 'miss'})">${o.r ? '' : 'No se pudo. '}${esc(o.w)}</small>` : ''}</div><small>${o.r ? 'Hecho' : ''}</small></div>`).join('')}` : ''}
+  ${ops.slice().reverse().map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small ${o.k === 'rm' ? 'class="miss"' : ''}>${esc(say(o))}${o.sp?.did ? ' · ya en Spotify' : ''}</small></div>${o.late ? '<small>Haciéndose…</small>' : `<button class="undo" data-a="undo" data-id="${o.id}" aria-label="Deshacer: ${esc(o.name)}">Deshacer</button>`}</div>`).join('')}
+  ${HIST.length ? `<h2 class="sec">Ya resueltos</h2>${HIST.slice(0, 60).map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small>${esc(say(o))}</small>${o.w || !o.r ? `<small style="color:var(--${o.r ? 'org' : 'miss'})">${o.r ? '' : 'No se pudo. '}${esc(o.w)}</small>` : ''}</div>${o.r ? '<small>Hecho</small>' : `<button class="undo" data-a="retry" data-id="${o.id}" aria-label="Reintentar: ${esc(o.name)}">Reintentar</button>`}</div>`).join('')}` : ''}
+  ${canDo() && CAT.sp ? `<h2 class="sec">Spotify</h2><div class="row chg"><div class="tx"><b>${SP.on(CAT.sp) ? 'Conectado en este celular' : 'Cambiar Spotify al instante'}</b><small>${SP.on(CAT.sp) ? 'Mover y quitar canciones se ve allá de una vez.' : 'Opcional. Sin esto, Spotify cambia cuando abras el computador.'}</small></div><button class="undo" data-a="spot">${SP.on(CAT.sp) ? 'Desconectar' : 'Conectar'}</button></div>` : ''}
   ${META.at ? `<p class="mute" style="margin-top:26px;text-align:center;font-size:13px">Música recibida ${esc(new Date(META.at).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</p>` : ''}<button class="quiet" style="margin-top:6px" data-a="forget">Desvincular este celular</button></div>`;
 }
 
 // ---------- hojas ----------
 let acts = [], back = null;
-function sheet(title, items, search) {
+function sheet(title, items, search, extra) {
   back ||= document.activeElement; acts = items;
-  const el = $('sheet'); el.hidden = false; el.innerHTML = `<button class="bg" data-a="shut" aria-label="Cerrar"></button><div class="pan" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2 class="el">${esc(title)}</h2>${search ? '<input class="field" id="sq" type="search" aria-label="Buscar playlist" placeholder="Buscar playlist">' : ''}<div class="ls" id="sl"></div></div>`;
-  const list = (q = '') => { $('sl').innerHTML = items.map(([t, , c, , sub], i) => (q && !norm(t + ' ' + (sub || '')).includes(q) ? '' : `<button class="it ${c || ''}" data-a="act" data-i="${i}"><span class="el">${esc(t)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`)).join('') || '<p class="mute" style="padding:14px">No hay ninguna con ese nombre.</p>'; };
-  list(); if (search) $('sq').oninput = (e) => list(norm(e.target.value)); else $('sl').querySelector('button')?.focus({ preventScroll: true });
+  const el = $('sheet'); el.hidden = false; el.innerHTML = `<button class="bg" data-a="shut" aria-label="Cerrar"></button><div class="pan" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2 class="el">${esc(title)}</h2>${search ? `<input class="field" id="sq" type="search" aria-label="Buscar" placeholder="${esc(typeof search === 'string' ? search : 'Buscar playlist')}">` : ''}<div class="ls" id="sl"></div></div>`;
+  const list = (raw = '') => { const q = norm(raw), x = extra && extra(raw); acts = x ? [...items, x] : items; $('sl').innerHTML = acts.map(([t, , c, , sub], i) => (q && !(x && i === items.length) && !norm(t + ' ' + (sub || '')).includes(q) ? '' : `<button class="it ${c || ''}" data-a="act" data-i="${i}"><span class="el">${esc(t)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`)).join('') || '<p class="mute" style="padding:14px">No hay ninguna con ese nombre.</p>'; };
+  list(); if (search) $('sq').oninput = (e) => list(e.target.value); else $('sl').querySelector('button')?.focus({ preventScroll: true });
 }
 function shut() { const el = $('sheet'); el.hidden = true; el.innerHTML = ''; if (back?.isConnected) back.focus({ preventScroll: true }); back = null; }
 function pick(title, go, not, all) { const l = look().pls.filter((p) => (all || (p.e && p.i !== 'liked')) && p.i !== not).sort((a, b) => a.n.localeCompare(b.n, 'es', { sensitivity: 'base', numeric: true })); sheet(title, l.map((p) => [p.n, () => go(p.i), '', 0, p.g]), true); }
@@ -271,13 +312,20 @@ const A = {
   cls: (d) => classify(d.p), pick: () => pick('¿En cuál va?', classify), skip,
   grp: (d) => { UI.grp = d.g; UI.pos = 0; paint(); }, open: () => openPl(shelf()[Math.round(UI.pos)]?.i), close: () => { UI.open = null; paint(); },
   find: () => pick('Ir a una playlist', (id) => { UI.grp = ''; UI.pos = shelf().findIndex((p) => p.i === id); paint(); }, null, true),
-  song: (d) => songMenu(+d.i),
+  song: (d) => songMenu(+d.i), group: (d) => groupMenu(d.p), todo: (d) => { UI.todo = d.v; paint(); }, get: (d) => getMenu(+d.x),
+  see: (d) => { UI.scr = 'vin'; UI.grp = ''; UI.pos = Math.max(0, shelf().findIndex((p) => p.i === d.p)); openPl(d.p); },
+  ver: (d) => { UI.pick[d.d] = d.f; for (const b of main.querySelectorAll(`.ver[data-d="${d.d}"]`)) b.setAttribute('aria-pressed', b.dataset.f === d.f); },
+  dup: (d) => { const g = look().dups.find((x) => x.i === d.d), y = $('ls').scrollTop; if (!g) return; change({ k: 'dup', t: g.i, to: UI.pick[g.i] || g.d, name: g.t }, 'Queda una sola copia'); $('ls').scrollTop = y; },
+  nodup: (d) => { const y = $('ls').scrollTop; META.nodup = (META.nodup || []).concat(d.d).slice(-500); guarda.set('meta', META); paint(); $('ls').scrollTop = y; say('Se quedan todas.', () => { META.nodup = META.nodup.filter((x) => x !== d.d); guarda.set('meta', META); hush(); paint(); }); },
+  playx: (d) => { const s = look().songs[+d.x]; listen(d.sid, s[S.a], s[S.t]); },
+  retry: (d) => { const o = HIST.find((x) => x.id === d.id); if (!o) return; HIST = HIST.filter((x) => x !== o); guarda.set('hist', HIST); const { k, t, to, from, n, after, name } = o; change({ k, t, to, from, n, after, name }, 'Se intenta de nuevo'); },
+  spot: () => (SP.on(CAT.sp) ? SP.off().then(() => { paint(true); say('Spotify quedó desconectado de este celular.'); }) : SP.connect(CAT.sp)),
   play: (d) => { if (UI.scr === 'cls') { const q = queue()[0]; return q && listen(q.i, q.a, q.t); } const s = look().songs[P(UI.open).t[+d.i]]; listen(d.sid, s[S.a], s[S.t]); }, undo: (d) => undo(d.id), sync, shut,
   act: (d) => { const f = acts[+d.i][1]; shut(); f(); },
   forget: () => { const n = OPS.filter((o) => !o.del && o.s === 'local').length; sheet('¿Desvincular este celular?', [[n ? `Desvincular y perder ${plural(n, 'cambio sin enviar', 'cambios sin enviar')}` : 'Desvincular', forget, 'bad'], ['Cancelar', () => {}]]); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset); });
-async function forget() { await guarda.clear(); KEY = CLOUD = CAT = null; OPS = []; HIST = []; META = {}; COV = {}; V = null; history.replaceState(null, '', '/'); paint(); }
+async function forget() { await guarda.clear(); KEY = CLOUD = CAT = null; OPS = []; HIST = []; META = {}; COV = {}; SPBACK = []; await SP.load(); V = null; history.replaceState(null, '', '/'); paint(); }
 async function link(k) {
   if (KEY && KEY !== k) await guarda.clear().then(() => { CAT = null; OPS = []; HIST = []; META = {}; COV = {}; V = null; });
   KEY = k; await guarda.set('key', k); CLOUD = new Nube(await keys(k)); navigator.storage?.persist?.();
@@ -287,12 +335,14 @@ async function link(k) {
 
 (async () => {
   let key = null;
-  try { [key, CAT, COV, OPS, HIST, META] = await Promise.all(['key', 'cat', 'cov', 'ops', 'hist', 'meta'].map(guarda.get)); } catch (e) { console.error(e); }
-  COV ||= {}; OPS ||= []; HIST ||= []; META ||= {}; CAT ||= null;
+  try { [key, CAT, COV, OPS, HIST, META, SPBACK] = await Promise.all(['key', 'cat', 'cov', 'ops', 'hist', 'meta', 'spback'].map(guarda.get)); await SP.load(); } catch (e) { console.error(e); }
+  COV ||= {}; OPS ||= []; HIST ||= []; META ||= {}; CAT ||= null; SPBACK ||= [];
+  const sp = await SP.returned().catch(() => null);
   const fresh = keyFrom(location.hash);
   if (fresh && !(ios && !installed)) history.replaceState(null, '', '/');  // en iPhone el código se queda hasta instalarla (ver inicio.js)
   KEY = key || null;
   if (fresh && fresh !== key) await link(fresh); else if (key) { CLOUD = new Nube(await keys(key)); paint(); sync(); } else paint();
+  if (sp) { UI.scr = 'cam'; if (CAT) paint(); say({ ok: 'Spotify quedó conectado en este celular.', no: 'Spotify no dio el permiso.', otra: 'Spotify volvió en otro navegador. Conéctalo desde la app instalada.' }[sp]); }
   const tick = () => { if (!document.hidden) sync(); };
   addEventListener('online', tick); document.addEventListener('visibilitychange', () => { if (document.hidden) lisStop(); tick(); }); setInterval(tick, 45000);
   addEventListener('hashchange', () => { const k = keyFrom(location.hash); if (k && k !== KEY) link(k); });

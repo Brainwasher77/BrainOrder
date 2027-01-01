@@ -232,6 +232,7 @@ class Api:
         #  _files: mover archivos y tocar Rekordbox. Una sola tarea a la vez; las demás esperan en cola.
         self._state = threading.RLock()
         self._files = _FilesLock()
+        self._movil_dups_busy = self._movil_dups_old = False
         self._movil_lock, self._movil_cov = threading.Lock(), {}  # BrainOrder Móvil: una vuelta a la vez
         self._grp_changed = False   # el vigilante de Rekordbox cambió algún grupo (para avisar a la ventana)
         self._reg = threading.Lock()
@@ -5072,7 +5073,7 @@ class Api:
         CN.mark(folder, known=True, imported=True)  # no aparece en «Playlists nuevas»
         return r.get("pid") or FC.pid_for(folder), True
 
-    def playlist_tracks_move(self, src_pid, positions, dst_pid=None, new=None):
+    def playlist_tracks_move(self, src_pid, positions, dst_pid=None, new=None, fresh=False):
         """Clic derecho en una (o varias) canciones de una playlist:
         - dst_pid=None: «Quitar de esta playlist»: sale de src (en BrainOrder, su carpeta y su plataforma).
         - dst_pid: «Mover a otra playlist»: entra al final de dst (si no la tenía) y sale de src.
@@ -5080,7 +5081,8 @@ class Api:
         Archivos (nunca se borra música; Deshacer en Historial): si el archivo vive en la carpeta de src, va a la
         carpeta de dst (al mover) o a la de otra playlist que lo tenga / «_Sin Playlist» (al quitar). Si dst ya
         tiene su propia copia de la misma grabación, la de src va a _duplicados; si es otra versión, no se toca.
-        Los programas de DJ se ponen al día al organizar (la ventana lo hace enseguida si se lo pides)."""
+        Los programas de DJ se ponen al día al organizar (la ventana lo hace enseguida si se lo pides).
+        fresh: el celular ya pudo hacerlo en Spotify: se relee la playlist antes de agregar, para no repetir."""
         def run():
             nonlocal dst_pid
             from fuentes import carpetas as FC
@@ -5243,7 +5245,7 @@ class Api:
                                   if x["id"] == src_pid), None) or []
                     local = [t for t in raw_a if t.get("id") in ids]
                     job = {"kind": "merge_add", "pid": dst_pid, "name": B["name"], "uris": [], "paths": [], "queries": [],
-                           "local_tracks": local}
+                           "local_tracks": local, **({"fresh": True} if fresh else {})}
                     for r in todo:
                         if self._SP_ID.fullmatch(r.get("id") or ""):
                             job["uris"].append("spotify:track:" + r["id"])
@@ -5795,7 +5797,7 @@ class Api:
         out = {"ok": True, "available": bool(movil.base_url(self._cfg)), "linked": bool(st.get("key")),
                "last": st.get("last"), "error": st.get("error"), "waiting": st.get("waiting") or {},
                "log": (st.get("log") or [])[:60], "songs": st.get("songs"), "pls": st.get("pls"),
-               "busy": self._movil_lock.locked()}
+               "busy": self._movil_lock.locked(), "site": movil.base_url(self._cfg) + "/"}
         if code and out["linked"] and out["available"]:
             url = movil.link_url(self._cfg, st)
             out.update(url=url, qr=movil.qr_svg(url))
@@ -5868,7 +5870,13 @@ class Api:
             cloud = movil.Cloud(movil.base_url(self._cfg), st["key"])
             applied = []
             try:
-                info = cloud.status()
+                try:
+                    info = cloud.status()
+                except movil.MovilError as e:
+                    if e.code != 404:
+                        raise
+                    cloud.create()  # la nube borra los buzones sin uso: se vuelve a crear con la misma llave
+                    info = cloud.status()
                 if info.get("cambios"):
                     applied = self._movil_receive(cloud, confirm)
                 elif st.get("waiting"):
@@ -5880,6 +5888,7 @@ class Api:
                 self._movil_tell({"applied": applied, "rev": self._rev})
                 return {"applied": applied, "error": str(e)}
             self._movil_tell({"applied": applied, "rev": self._rev})
+            self._movil_dups_look()
             return {"applied": applied}
         finally:
             self._movil_lock.release()
@@ -5899,8 +5908,8 @@ class Api:
         open_dj = self._movil_busy_dj()
         if open_dj:
             why = {"kind": "dj", "names": open_dj}
-        elif sum(o["k"] == "rm" for o in ops) > movil.BIG and not confirm:
-            why = {"kind": "confirm", "removes": sum(o["k"] == "rm" for o in ops)}
+        elif sum(o["k"] in ("rm", "dup") for o in ops) > movil.BIG and not confirm:
+            why = {"kind": "confirm", "removes": sum(o["k"] in ("rm", "dup") for o in ops)}
         elif not self._analysis():
             why = {"kind": "analysis"}
         if why:
@@ -5980,18 +5989,19 @@ class Api:
         if not A or (dst and not B):
             finish(group, "no", "Esa playlist ya no está en BrainOrder.")
             return []
-        todo = []
+        todo, seen = [], []
         for o in group:
             row = movil.find_row(A, o["t"], o.get("n", 0))
             if row is not None:
                 todo.append((o, row["pos"]))
             elif not dst or movil.find_row(B, o["t"]) is not None:
-                finish([o], "ok", "Ya estaba hecho.")
+                finish([o], "ok", "" if o.get("sp") else "Ya estaba hecho.")
+                seen.append(o)
             else:
                 finish([o], "no", f"Ya no estaba en «{A['name']}».")
         if not todo:
-            return []
-        r = self.playlist_tracks_move(src, [p for _, p in todo], dst)
+            return [src, dst] if seen else []
+        r = self.playlist_tracks_move(src, [p for _, p in todo], dst, None, any(o.get("sp") for o, _ in todo))
         ops = [o for o, _ in todo]
         if not r.get("ok"):
             finish(ops, "later" if self._movil_later(r) else "no", r.get("error") or "")
@@ -6008,6 +6018,79 @@ class Api:
 
     def _movil_rm(self, key, group, finish):
         return self._movil_edit_rows(key[0], None, group, finish)
+
+    def _movil_grp(self, _key, group, finish):
+        """Cambiar una playlist de grupo (y de carpeta, si tus grupos son carpetas)."""
+        have, by, moved = {p["id"] for p in self._analysis() or []}, {}, False
+        for o in group:
+            if o["from"] not in have:
+                finish([o], "no", "Esa playlist ya no está en BrainOrder.")
+            else:
+                by[o["from"]] = o  # si la cambiaste varias veces, vale la última
+        for o in group:
+            if o["from"] in by:
+                if by[o["from"]] is o:
+                    moved = bool(self.set_pl_group([o["from"]], o.get("to") or "").get("moved")) or moved
+                finish([o], "ok")
+        if moved:
+            r = self.groups_apply(False)
+            held = (((r.get("result") or {}).get("disk")) or {}).get("held")
+            if held or not r.get("ok"):
+                self._movil_tell({"note": f"Hay {held} archivos por mudar a la carpeta de su grupo: Playlists → Grupos → Acomodar ya."
+                                  if held else f"Los grupos cambiaron; las carpetas quedan pendientes: {r.get('error')}"})
+        if self._window:
+            try:
+                self._window.evaluate_js(f"window.onGroups && onGroups({json.dumps(self._cfg.get('pl_groups') or {})})")
+            except Exception:
+                pass
+        return []
+
+    def _movil_dup(self, _key, group, finish):
+        """Repetidas: se queda la que escogiste y las otras van a _duplicados (con Deshacer en Historial)."""
+        scan = movil.dups_load().get("scan") or {}
+        by, choices, todo = {g["id"]: g for g in scan.get("groups") or []}, {}, []
+        for o in group:
+            g = by.get(o["t"])
+            keep = next((f["path"] for f in (g or {}).get("files") or [] if movil.song_id(f["path"]) == o["to"]), None)
+            if not keep or not movil.dup_alive(g):
+                finish([o], "no", "Esos archivos cambiaron: se revisan de nuevo.")
+                self._movil_dups_old = True
+            else:
+                choices[g["id"]] = {"keep": keep, "remove": [f["path"] for f in g["files"] if f["path"] != keep]}
+                todo.append((o, g))
+        if not todo:
+            return []
+        r = self._dup_apply(choices, {**scan, "groups": list(scan["groups"])})
+        if not r.get("ok"):
+            finish([o for o, _ in todo], "later" if self._movil_later(r) else "no", r.get("error") or "")
+            return []
+        for o, g in todo:
+            left = [p for p in choices[g["id"]]["remove"] if os.path.exists(p)]
+            finish([o], "no" if left else "ok", "Alguna copia no se pudo apartar." if left else "")
+        return []
+
+    def _movil_dups_look(self):
+        """Una vez al día (o si algo cambió), busca repetidas para que las decidas desde el celular. Aparte y sin frenar nada."""
+        old = time.time() - (movil.dups_load().get("t") or 0)
+        if old < 600 or (old < 86400 and not self._movil_dups_old) or self._movil_dups_busy or self._running or not self._analysis():
+            return
+
+        def work():
+            try:
+                import duplicados
+                try:
+                    rb = unificar.rb_index(None) or {}
+                except Exception as e:
+                    config.log(f"repetidas para el celular, sin Rekordbox: {e!r}")
+                    rb = {}
+                movil.dups_save(duplicados.scan(self._cfg, self._analysis(), rb, None), int(time.time()))
+                self._movil_dups_old = False
+            except Exception as e:
+                config.log(f"repetidas para el celular: {e!r}")
+            finally:
+                self._movil_dups_busy = False
+        self._movil_dups_busy = True
+        threading.Thread(target=work, daemon=True).start()
 
     def _movil_ord(self, pid, group, finish):
         """Orden nuevo de una playlist, en el sitio que manda: la playlist de Rekordbox (de ahí pasa sola a la lista del
@@ -6118,7 +6201,11 @@ class Api:
         loose = self._noplaylist_scan()["rows"]
         res = {k: v[:2] for k, v in (st.get("results") or {}).items() if v[2] > time.time() - 45 * 86400}
         cat = movil.catalog(analysis, dict(self._cfg.get("pl_groups") or {}), loose, lambda a: self._movil_edit(a, foreign),
-                            self._movil_facts, res, self._movil_can_order(foreign))
+                            self._movil_facts, res, self._movil_can_order(foreign),
+                            lambda a: a["id"] != "liked" and (a.get("source") or "spotify") == "spotify" and a["id"] not in foreign,
+                            [g for g in (movil.dups_load().get("scan") or {}).get("groups") or [] if movil.dup_alive(g)],
+                            [x.get("id") for x in vigia_spotify.load().get("news") or [] if isinstance(x, dict)],
+                            self._cfg.get("client_id") or "")
         armonia.save()
         detalles.save()
         raw = movil.pack(cat)
@@ -10449,9 +10536,11 @@ class Api:
 
     def dup_apply(self, choices):
         """choices: {grupo: {keep, remove: [rutas]}}. Aparta en _duplicados (con Historial) y corrige programas de DJ."""
+        return self._dup_apply(choices, getattr(self, "_dup_scan", None))
+
+    def _dup_apply(self, choices, scan):
         def run():
             import duplicados
-            scan = getattr(self, "_dup_scan", None)
             if not scan:
                 raise unificar.UnifyError("Primero dale a Buscar duplicados.")
             plan = duplicados.to_unify_plan(scan, choices or {})
@@ -10502,6 +10591,10 @@ def movil_text(o, names):
     """Un cambio del celular en palabras."""
     song = f"«{o['name']}»" if isinstance(o.get("name"), str) and o["name"] else "Una canción"
     a, b = names.get(o.get("from"), "una playlist"), names.get(o.get("to"), "una playlist")
+    if o["k"] == "grp":
+        return f"«{a}» pasó al grupo «{o['to']}»" if o.get("to") else f"«{a}» quedó sin grupo"
+    if o["k"] == "dup":
+        return f"{song[:140]}: quedó una sola copia"
     return {"cls": f"{song[:140]} entró a «{b}»", "mv": f"{song[:140]} pasó de «{a}» a «{b}»",
             "rm": f"{song[:140]} salió de «{a}»", "ord": f"{song[:140]}: nuevo puesto en «{a}»"}[o["k"]]
 

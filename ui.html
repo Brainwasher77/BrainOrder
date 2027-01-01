@@ -5928,7 +5928,7 @@ function movilWait(w){
   if(!w || !w.count) return '';
   const n = `${w.count} cambio${w.count>1?'s':''} del celular`;
   if(w.kind==='dj') return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Cierra ${w.names.map(esc).join(' y ')} y se hacen solos.</div>`;
-  if(w.kind==='confirm') return `<div class="box warn"><b>${n}, y ${w.removes} quitan canciones de playlists.</b><br>Son muchas, así que te pregunto antes. Nunca se borra música y se puede deshacer en Historial.<div style="margin-top:10px"><button class="warn" onclick="movilSync(true)">Hacer los cambios</button></div></div>`;
+  if(w.kind==='confirm') return `<div class="box warn"><b>${n}, y ${w.removes} quitan o apartan canciones.</b><br>Son muchas, así que te pregunto antes. Nunca se borra música y se puede deshacer en Historial.<div style="margin-top:10px"><button class="warn" onclick="movilSync(true)">Hacer los cambios</button></div></div>`;
   if(w.kind==='analysis') return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Primero analiza tus playlists.</div>`;
   return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Spotify está en pausa o hay otra tarea en curso: se hacen solos después.</div>`;
 }
@@ -5947,6 +5947,9 @@ function movilView(){
     : `<p class="hint">Sirve para vincular otro celular o volver a vincular el tuyo.</p><button onclick="MV.code=true;movilLoad()">Mostrar código</button>`}</section>
   <section><h3>Sincronización</h3><p class="hint">${x.error ? `<span style="color:var(--org)">${esc(x.error)}</span>` : x.last ? `Al día ${movilAgo(x.last)}: ${fmtN(x.pls)} playlists y ${fmtN(x.songs)} canciones.` : 'Preparando tu música para el celular. La primera vez puede tardar unos minutos.'} Revisa cada 2 minutos mientras BrainOrder esté abierta.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button ${MV.busy?'disabled':''} onclick="movilSync()">${I.refresh} ${MV.busy?'Sincronizando…':'Sincronizar ahora'}</button><button class="ghost" onclick="movilUnlink()">Desvincular…</button></div></section>
+  <section><h3>Spotify al instante (opcional)</h3><p class="hint">Sin esto, lo que muevas en el celular llega a Spotify cuando abras BrainOrder aquí. Para que cambie de una vez:</p>
+    <ol style="margin:0 0 12px;padding-left:20px;line-height:1.7"><li>Entra a <a class="lnk" onclick="api().open_url('https://developer.spotify.com/dashboard')">tu app de Spotify</a> → Settings → Redirect URIs.</li><li>Agrega <code>${esc(x.site)}</code> y guarda.</li><li>En el celular: Cambios → Spotify → Conectar.</li></ol>
+    <button onclick="api().copy_text('${esc(x.site)}').then(()=>toast('Dirección copiada.'))">Copiar dirección</button></section>
   ${(x.log||[]).length ? `<section><h3>Cambios que llegaron</h3>${x.log.map(l=>`<div style="padding:7px 0;border-bottom:1px solid var(--line2)">${l.ok?I.ok:`<span style="color:var(--org)">${I.clock}</span>`} ${esc(l.text)}${l.ok?'':' <b style="color:var(--org)">No se pudo</b>'} <span class="art">${movilAgo(l.t)}${l.why?' · '+esc(l.why):''}</span></div>`).join('')}</section>` : ''}</div>`;
 }
 const fmtN = n => (n||0).toLocaleString('es');
@@ -5956,6 +5959,7 @@ async function movilUnlinkGo(){ closeModal(); const r = await api().movil_unlink
 async function movilSync(ok){ MV.busy = true; renderMain(); const r = await api().movil_sync(!!ok); MV.busy = false; if(r.ok===false) toast(esc(r.error), true); await movilLoad(); }
 async function movilCopy(){ const r = await api().copy_text(MV.st.url); toast(r && r.ok===false ? 'No pude copiar el código.' : 'Código copiado. Pégalo en la app del celular.'); }
 window.onMovil = async x => {
+  if(x.note){ toast(esc(x.note)); return; }
   if((x.applied||[]).length){
     await stRefresh(); render(); loadHist();
     const ok = x.applied.filter(a=>a.ok).length, no = x.applied.length - ok;

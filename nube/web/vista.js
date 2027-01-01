@@ -4,12 +4,15 @@
 export const S = { id: 0, t: 1, a: 2, b: 3, k: 4, e: 5, g: 6, has: 7 };
 
 export function vista(cat, ops) {
+  let dups = cat.dups || [];
   const songs = cat.songs.slice(), pls = new Map(cat.pls.map((p) => [p.i, { ...p }]));
   let queue = cat.queue.map((q) => { songs.push([q.i, q.t, q.a, q.b, q.k, q.e, q.g, 1]); return { ...q, x: songs.length - 1 }; });
   const at = (p, id, n = 0) => { let last = -1; for (let i = 0; i < p.t.length; i++) if (songs[p.t[i]][0] === id) { last = i; if (!n--) break; } return last; };
   for (const o of ops) {
     if (o.del) continue;
     const A = pls.get(o.from), B = pls.get(o.to);
+    if (o.k === 'dup') { dups = dups.filter((d) => d.i !== o.t); continue; }
+    if (o.k === 'grp') { if (A) A.g = o.to || ''; continue; }
     if (o.k === 'cls') {
       const q = queue.find((x) => x.i === o.t);
       if (!q || !B) continue;
@@ -31,7 +34,7 @@ export function vista(cat, ops) {
       if (o.k === 'mv' && B && at(B, o.t) < 0) { B.t = B.t.concat(x); if (!songs[x][7]) B.m++; }
     }
   }
-  return { songs, queue, pls: cat.pls.map((p) => pls.get(p.i)), pl: pls };
+  return { songs, queue, dups, news: cat.news || [], pls: cat.pls.map((p) => pls.get(p.i)), pl: pls };
 }
 
 /** Cuántas veces sale antes esa misma canción en la playlist (para las repetidas). */
@@ -52,6 +55,7 @@ export function add(ops, o) {
     const left = drop(ops, c.id);
     return o.k === 'mv' ? left.concat({ ...o, k: 'cls', from: undefined, n: undefined }) : left;
   }
+  if (o.k === 'grp') for (const x of ops.filter((y) => y.k === 'grp' && y.from === o.from && y.s === 'local')) ops = drop(ops, x.id);
   const last = ops[ops.length - 1];
   if (o.k === 'ord' && last && last.k === 'ord' && last.s === 'local' && last.t === o.t && last.from === o.from && last.n === o.n)
     return ops.slice(0, -1).concat({ ...last, after: o.after });
