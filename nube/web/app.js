@@ -2,6 +2,7 @@
 import { S, vista, nth, afterOf, add, drop, settle, norm } from './vista.js';
 import { Nube, keys, keyFrom, randomHex, guarda } from './nube.js';
 import * as SP from './spotify.js';
+import { asks, best, appleUrl, appleList } from './elegir.js';
 
 const $ = (id) => document.getElementById(id), main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -38,12 +39,22 @@ function ambient(k) {
 // traen antes de que las toques; si todavía no llegó, suena directo desde la nube mientras baja.
 const au = new Audio(); au.preload = 'auto';
 let LIS = { id: null, st: '', n: 0 }, warmT = 0;
+// Apple Music no le contesta a la nube, pero sí al celular: si Deezer no la tiene, se le pregunta desde aquí
+async function fromApple(a, t) {
+  for (const q of asks(a, t)) {
+    const r = await fetch(appleUrl(q), { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('Apple ' + r.status);
+    const c = best(appleList(await r.json()), a, t); if (!c) continue;
+    const m = await fetch(c.url, { signal: AbortSignal.timeout(20000) }); if (!m.ok) throw new Error('Apple ' + m.status);
+    return new Blob([await m.arrayBuffer()], { type: 'audio/mp4' });
+  }
+  return null;
+}
 const SND = new Map(), skey = (a, t) => (a || '') + '\n' + t;
 function warm(a, t) {
   const k = skey(a, t), old = SND.get(k); if (old && old.st !== 'err') { SND.delete(k); SND.set(k, old); return old.p; }
   const x = { st: 'load', url: '', code: 0 }; SND.set(k, x);
   x.p = (async () => {
-    try { const r = await fetch(CLOUD.sound(a, t), { signal: AbortSignal.timeout(20000) }); if (!r.ok) { x.code = r.status; x.st = r.status === 404 ? 'no' : 'err'; await r.body?.cancel(); } else { x.url = URL.createObjectURL(await r.blob()); x.st = 'ok'; } } catch (e) { x.st = 'err'; }
+    try { const r = await fetch(CLOUD.sound(a, t), { signal: AbortSignal.timeout(20000) }); if (r.status === 503) { x.code = 503; const b = await fromApple(a, t); if (b) { x.url = URL.createObjectURL(b); x.st = 'ok'; } else x.st = 'no'; } else if (!r.ok) { x.code = r.status; x.st = r.status === 404 ? 'no' : 'err'; await r.body?.cancel(); } else { x.url = URL.createObjectURL(await r.blob()); x.st = 'ok'; } } catch (e) { x.st = 'err'; }
     return x;
   })();
   for (const [q, y] of SND) { if (SND.size <= 12) break; if (y.st === 'load' || y.url && au.src === y.url) continue; if (y.url) URL.revokeObjectURL(y.url); SND.delete(q); }
