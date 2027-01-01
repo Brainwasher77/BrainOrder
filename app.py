@@ -2,6 +2,7 @@
 
 Ventana nativa de macOS (pywebview). Ejecutar: python app.py
 """
+import hashlib
 import json
 import os
 import re
@@ -24,9 +25,12 @@ import historial  # noqa: E402
 import estructura  # noqa: E402
 import grupos  # noqa: E402
 import mismo_nombre  # noqa: E402
+import movil  # noqa: E402
 import tildes  # noqa: E402
 import anios  # noqa: E402
+import armonia  # noqa: E402
 import avisos  # noqa: E402
+import cifrado  # noqa: E402
 import vigia_spotify  # noqa: E402
 import orden  # noqa: E402
 import destinos  # noqa: E402
@@ -228,6 +232,7 @@ class Api:
         #  _files: mover archivos y tocar Rekordbox. Una sola tarea a la vez; las demás esperan en cola.
         self._state = threading.RLock()
         self._files = _FilesLock()
+        self._movil_lock, self._movil_cov = threading.Lock(), {}  # BrainOrder Móvil: una vuelta a la vez
         self._grp_changed = False   # el vigilante de Rekordbox cambió algún grupo (para avisar a la ventana)
         self._reg = threading.Lock()
         self._running = {}          # clave de tarea -> id
@@ -331,7 +336,7 @@ class Api:
         except SpotifyPaused as e:
             return {"ok": False, "error": str(e), "spotify_paused": spotify_api.paused_until()}
         except (SpotifyError, rekordbox_sync.RekordboxError, unificar.UnifyError, TraktorError, DeezerError,
-                SeratoError, EngineError) as e:
+                SeratoError, EngineError, movil.MovilError) as e:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             config.log(traceback.format_exc())
@@ -5768,6 +5773,394 @@ class Api:
         threading.Thread(target=self._watch_rekordbox, daemon=True).start()
         threading.Thread(target=self._watch_mik, daemon=True).start()
         threading.Thread(target=self._watch_spotify, daemon=True).start()
+        threading.Thread(target=self._watch_movil, daemon=True).start()
+        return {"ok": True}
+
+    # ---------- BrainOrder Móvil: el celular ve tu música y deja cambios; aquí se hacen ----------
+    def _movil_busy_dj(self):
+        """Programas de DJ abiertos: los cambios del celular esperan a que los cierres (así quedan iguales en todos)."""
+        out = []
+        for k in destinos.enabled_keys(self._cfg):
+            m = destinos.DESTINATIONS[k]
+            if rekordbox_sync.rekordbox_running() if k == "rekordbox" else (hasattr(m, "running") and m.running()):
+                out.append(getattr(m, "LABEL", k))
+        return out
+
+    def _movil_foreign(self):
+        return {p["id"] for p in self._load_sp().get("foreign_ok") or []}
+
+    def movil_status(self, code=False):
+        """Para la pantalla «Celular». code: también el código QR (solo cuando lo pides: trae la llave)."""
+        st = movil.load()
+        out = {"ok": True, "available": bool(movil.base_url(self._cfg)), "linked": bool(st.get("key")),
+               "last": st.get("last"), "error": st.get("error"), "waiting": st.get("waiting") or {},
+               "log": (st.get("log") or [])[:60], "songs": st.get("songs"), "pls": st.get("pls"),
+               "busy": self._movil_lock.locked()}
+        if code and out["linked"] and out["available"]:
+            url = movil.link_url(self._cfg, st)
+            out.update(url=url, qr=movil.qr_svg(url))
+        return out
+
+    def movil_link(self):
+        """Crea el buzón cifrado y devuelve el código QR. La llave solo queda en este computador y en tu celular."""
+        def run():
+            if not movil.base_url(self._cfg):
+                raise movil.MovilError("BrainOrder Móvil todavía no está disponible en esta versión.")
+            if not movil.load().get("key"):
+                key = cifrado.b64(cifrado.new_key())
+                movil.Cloud(movil.base_url(self._cfg), key).create()
+                movil.save({"key": key})
+            return self.movil_status(True)
+        r = self._task(run, "movil_link", "Vincular el celular")
+        if r.get("ok"):
+            threading.Thread(target=self._movil_round, daemon=True).start()
+        return r
+
+    def movil_unlink(self):
+        """Borra el buzón de la nube y olvida la llave. El celular deja de recibir y mandar."""
+        def run():
+            st = movil.load()
+            if st.get("key"):
+                try:
+                    movil.Cloud(movil.base_url(self._cfg), st["key"]).destroy()
+                except movil.MovilError as e:
+                    if getattr(e, "code", 0) != 404:  # si ya no existe, listo
+                        raise
+            movil.save({})
+            movil.covers_prune([])
+            return self.movil_status()
+        with self._movil_lock:
+            return self._task(run, "movil_unlink", "Desvincular el celular")
+
+    def movil_sync(self, confirm=False):
+        """Recibe los cambios del celular, los hace y le manda el catálogo al día. confirm: ya viste los que quitan muchas."""
+        if not movil.load().get("key"):
+            return {"ok": False, "error": "Todavía no has vinculado un celular."}
+        r = self._movil_round(confirm=bool(confirm), wait=True)
+        return {**self.movil_status(), "analysis": self._analysis() if r.get("applied") else None, "rev": self._rev,
+                **({"ok": False, "error": r["error"]} if r.get("error") else {})}
+
+    def _watch_movil(self):
+        time.sleep(25)
+        while True:
+            try:
+                if movil.load().get("key") and movil.base_url(self._cfg):
+                    self._movil_round()
+            except Exception as e:
+                config.log(f"BrainOrder Móvil: {e!r}")
+            time.sleep(120)
+
+    def _movil_tell(self, data):
+        if self._window:
+            try:
+                self._window.evaluate_js(f"window.onMovil && onMovil({json.dumps(data, ensure_ascii=False)})")
+            except Exception:
+                pass
+
+    def _movil_round(self, confirm=False, wait=False):
+        """Una vuelta completa: recoger → hacer → publicar. Nunca dos a la vez."""
+        if not self._movil_lock.acquire(blocking=wait):
+            return {}
+        try:
+            st = movil.load()
+            if not st.get("key"):
+                return {}
+            cloud = movil.Cloud(movil.base_url(self._cfg), st["key"])
+            applied = []
+            try:
+                info = cloud.status()
+                if info.get("cambios"):
+                    applied = self._movil_receive(cloud, confirm)
+                elif st.get("waiting"):
+                    movil.update(waiting={})
+                self._movil_publish(cloud, info)
+                movil.update(last=int(time.time()), error=None)
+            except movil.MovilError as e:
+                movil.update(error=str(e))
+                self._movil_tell({"applied": applied, "rev": self._rev})
+                return {"applied": applied, "error": str(e)}
+            self._movil_tell({"applied": applied, "rev": self._rev})
+            return {"applied": applied}
+        finally:
+            self._movil_lock.release()
+
+    def _movil_receive(self, cloud, confirm=False):
+        """Hace los cambios del celular. -> [{text, ok, why}] de los que se intentaron"""
+        ops, bad = cloud.changes()
+        results = movil.load().get("results") or {}
+        again = [o["id"] for o in ops if o["id"] in results]  # ya se hicieron y la nube no alcanzó a saberlo
+        if again or bad:
+            cloud.done(again + bad)
+        ops = [o for o in ops if o["id"] not in results]
+        if not ops:
+            movil.update(waiting={})
+            return []
+        why = None
+        open_dj = self._movil_busy_dj()
+        if open_dj:
+            why = {"kind": "dj", "names": open_dj}
+        elif sum(o["k"] == "rm" for o in ops) > movil.BIG and not confirm:
+            why = {"kind": "confirm", "removes": sum(o["k"] == "rm" for o in ops)}
+        elif not self._analysis():
+            why = {"kind": "analysis"}
+        if why:
+            movil.update(waiting={**why, "count": len(ops)})
+            return []
+        taken = cloud.take([o["id"] for o in ops])
+        ops = [o for o in ops if o["id"] in taken]  # los que deshiciste en el celular en este instante ya no están
+        later, out = [], []
+        names = {p["id"]: p["name"] for p in self._analysis() or []}
+
+        def finish(group, state, note=""):
+            """Cada cambio queda anotado apenas se hace: si BrainOrder se cierra a mitad, no se repite."""
+            if state == "later":
+                later.extend(group)
+                return
+            now = int(time.time())
+            lines = [{"t": now, "ok": state == "ok", "text": movil_text(o, names), "why": note} for o in group]
+            out.extend(lines)
+            with movil._LOCK:
+                d = movil.load()
+                res = d.get("results") or {}
+                res.update({o["id"]: [1 if state == "ok" else 0, note, now] for o in group})
+                keep = sorted(res.items(), key=lambda x: -x[1][2])[:800]
+                movil.update(results=dict(keep), log=(lines + (d.get("log") or []))[:200])
+        pids = []
+        for kind, key, group in movil.batches(ops):
+            try:
+                pids += getattr(self, f"_movil_{kind}")(key, group, finish) or []
+            except Exception as e:
+                config.log(f"cambio del celular: {traceback.format_exc()}")
+                finish([o for o in group if o["id"] not in (movil.load().get("results") or {})], "no", str(e)[:200])
+        for pid in dict.fromkeys(p for p in pids if p and p != "liked"):  # y a tus programas de DJ, como al mover aquí
+            g = self.organize(True, pid, None)
+            if not g.get("ok"):
+                config.log(f"celular → programas de DJ: {g.get('error')}")
+        if later:
+            cloud.release([o["id"] for o in later])
+        movil.update(waiting={"kind": "later", "count": len(later)} if later else {})
+        return out
+
+    @staticmethod
+    def _movil_later(r):
+        """¿Ese error se arregla solo más tarde (Spotify en pausa, otra tarea en curso, un programa abierto)?"""
+        return bool(r.get("spotify_paused") or r.get("dup") or r.get("cancelled") or "está abierto" in (r.get("error") or "")
+                    or "Hay otra tarea" in (r.get("error") or ""))
+
+    def _movil_cls(self, _key, group, finish):
+        where = {movil.song_id(x["path"]): x["path"] for x in self._noplaylist_scan()["rows"]}
+        by = {p["id"]: p for p in self._analysis() or []}
+        foreign, items, todo = self._movil_foreign(), [], []
+        for o in group:
+            src, pl = where.get(o["t"]), by.get(o["to"])
+            if not src:
+                finish([o], "no", "Ya no estaba sin playlist.")
+            elif not pl or o["to"] == "liked" or o["to"] in foreign or not self._movil_edit(pl, foreign):
+                finish([o], "no", "Esa playlist ya no está o no se le pueden agregar canciones.")
+            else:
+                items.append({"src": src, "pid": o["to"]})
+                todo.append((o, src))
+        if not items:
+            return []
+        r = self.assign_downloads(items)
+        if not r.get("ok"):
+            finish([o for o, _ in todo], "later" if self._movil_later(r) else "no", r.get("error") or "")
+            return []
+        why = {x.get("file"): x.get("why") for x in r.get("skipped") or []}
+        for o, src in todo:
+            if os.path.exists(src):
+                finish([o], "no", why.get(os.path.basename(src)) or "El archivo no se pudo mover.")
+            else:
+                finish([o], "ok")
+        return [o["to"] for o, _ in todo]
+
+    def _movil_edit_rows(self, src, dst, group, finish):
+        by = {p["id"]: p for p in self._analysis() or []}
+        A, B = by.get(src), by.get(dst) if dst else None
+        if not A or (dst and not B):
+            finish(group, "no", "Esa playlist ya no está en BrainOrder.")
+            return []
+        todo = []
+        for o in group:
+            row = movil.find_row(A, o["t"], o.get("n", 0))
+            if row is not None:
+                todo.append((o, row["pos"]))
+            elif not dst or movil.find_row(B, o["t"]) is not None:
+                finish([o], "ok", "Ya estaba hecho.")
+            else:
+                finish([o], "no", f"Ya no estaba en «{A['name']}».")
+        if not todo:
+            return []
+        r = self.playlist_tracks_move(src, [p for _, p in todo], dst)
+        ops = [o for o, _ in todo]
+        if not r.get("ok"):
+            finish(ops, "later" if self._movil_later(r) else "no", r.get("error") or "")
+            return []
+        x = r.get("result") or {}
+        note = ("Spotify no dejó quitar un archivo local: quítalo a mano allá." if x.get("no_uri") else
+                "No tienes el archivo: no entró a la playlist de carpeta." if x.get("no_file") else
+                "Su archivo no se pudo sacar de la carpeta." if x.get("still") else "")
+        finish(ops, "ok", note)
+        return [src, dst]
+
+    def _movil_mv(self, key, group, finish):
+        return self._movil_edit_rows(key[0], key[1], group, finish)
+
+    def _movil_rm(self, key, group, finish):
+        return self._movil_edit_rows(key[0], None, group, finish)
+
+    def _movil_ord(self, pid, group, finish):
+        """Orden nuevo de una playlist, en el sitio que manda: la playlist de Rekordbox (de ahí pasa sola a la lista del
+        disco y a Spotify) o, si manda la plataforma, Spotify."""
+        pl = next((p for p in self._analysis() or [] if p["id"] == pid), None)
+        if not pl:
+            finish(group, "no", "Esa playlist ya no está en BrainOrder.")
+            return []
+        good, moves = [], []
+        for o in group:
+            a, b = movil.find_row(pl, o["t"], o.get("n", 0)), movil.find_row(pl, o["after"]) if o.get("after") else None
+            if a is None or (o.get("after") and b is None):
+                finish([o], "no", f"«{pl['name']}» cambió y esa canción ya no estaba ahí.")
+            else:
+                good.append(o)
+                moves.append((a, b))
+        if not good:
+            return []
+        import rb_cambios
+        rid = next((r for r, b in rb_cambios.load_baseline().items() if b.get("pid") == pid), None) \
+            if self._rb_master() and destinos.DESTINATIONS["rekordbox"].enabled(self._cfg) else None
+        if rid:
+            state = rb_cambios.read_state(self._cfg) or {}
+            paths = (state.get(rid) or {}).get("paths") or []
+            real = {rekordbox_sync._k(p): p for p in paths}
+            at = lambda r: real.get(rekordbox_sync._k(r.get("source"))) if r and r.get("source") else None
+            mv = [(at(a), at(b) if b else None) for a, b in moves]
+            if any(x is None or (b and y is None) for (x, y), (_, b) in zip(mv, moves)):
+                finish(good, "no", "Esa canción todavía no está en la playlist de Rekordbox: organiza primero.")
+                return []
+            order = movil.reorder(paths, mv)
+            if order != paths:
+                if not self._files.acquire(timeout=600):
+                    finish(good, "later")
+                    return []
+                try:
+                    rekordbox_sync.edit_by_ref(self._cfg, [{"ref": rid, "order": order}])
+                except rekordbox_sync.RekordboxError as e:
+                    finish(good, "later" if "está abierto" in str(e) else "no", str(e))
+                    return []
+                finally:
+                    self._files.release()
+                self._rb_reorders()
+            finish(good, "ok")
+            return []
+        if (pl.get("source") or "spotify") != "spotify" or self._is_foreign(pid) or pid == "liked":
+            finish(good, "no", "El orden de esta playlist lo manda su plataforma y no se puede cambiar desde aquí.")
+            return []
+        now = [r.get("id") for r in pl.get("tracks") or []]
+        cur = next((x for x in self._load_sp()["playlists"] if x["id"] == pid), None) or {}
+        if cur.get("shared") or any(not self._SP_ID.fullmatch(str(i or "")) for i in now) or len(set(now)) != len(now):
+            finish(good, "no", "Esa playlist tiene archivos locales o canciones repetidas en Spotify: ordénala allá.")
+            return []
+        r = self._task(lambda: {"r": self._spotify_do({"kind": "reorder", "pid": pid, "name": pl["name"],
+                                                       "ids": movil.reorder(now, [(a["id"], b["id"] if b else None) for a, b in moves])})},
+                       f"movil_ord:{pid}", "Ordenar en Spotify")
+        if not r.get("ok"):
+            finish(good, "later" if self._movil_later(r) else "no", r.get("error") or "")
+            return []
+        self._build_analysis(light=True)
+        finish(good, "ok", "Queda en los pendientes de Spotify." if (r["r"] or {}).get("state") == "queued" else "")
+        return []
+
+    def _movil_edit(self, pl, foreign):
+        from fuentes import carpetas as FC
+        src = pl.get("source") or fuentes.source_of(pl["id"])
+        if pl["id"] == "liked" or src == "spotify":
+            return pl["id"] not in foreign
+        entry = next((e for e in FC.entries(self._cfg) if FC.entry_pid(e) == pl["id"]), None) if src == "carpetas" else None
+        return self._pl_can_remove(pl["id"], src, entry)
+
+    def _movil_can_order(self, foreign):
+        """Las que se pueden ordenar desde el celular: las que están en Rekordbox (si manda Rekordbox) o las tuyas de Spotify."""
+        import rb_cambios
+        rb = {b.get("pid") for b in rb_cambios.load_baseline().values()} \
+            if self._rb_master() and destinos.DESTINATIONS["rekordbox"].enabled(self._cfg) else set()
+        return lambda a: a["id"] in rb or ((a.get("source") or "spotify") == "spotify" and a["id"] not in foreign)
+
+    def _movil_facts(self, path):
+        a, d = armonia.info(path) or {}, detalles.info(path) or {}
+        return {"bpm": a.get("bpm") or d.get("bpm"), "key": a.get("key"), "energy": a.get("energy"), "genre": d.get("genre")}
+
+    def _movil_covers_items(self, analysis, loose):
+        """Qué carátulas lleva el celular: el collage de cada playlist y la imagen de cada canción sin playlist."""
+        import caratulas
+        out = []
+        for a in analysis or []:
+            if a.get("pending") or a.get("ignored"):
+                continue
+            sig = caratulas.signature(a.get("tracks"))
+            f = caratulas.current(a["id"], sig)
+            if f:
+                out.append((a["id"], sig, "c", f))
+        for s in (loose or [])[:150]:
+            try:
+                st = os.stat(s["path"])
+            except OSError:
+                continue
+            out.append((movil.song_id(s["path"]), f"{st.st_size}:{int(st.st_mtime)}", "f", s["path"]))
+        return out
+
+    def _movil_publish(self, cloud, info):
+        """Sube el catálogo y las carátulas, solo si cambiaron. Después la nube olvida los cambios ya hechos."""
+        analysis = self._analysis()
+        if not analysis:
+            return
+        st, foreign = movil.load(), self._movil_foreign()
+        loose = self._noplaylist_scan()["rows"]
+        res = {k: v[:2] for k, v in (st.get("results") or {}).items() if v[2] > time.time() - 45 * 86400}
+        cat = movil.catalog(analysis, dict(self._cfg.get("pl_groups") or {}), loose, lambda a: self._movil_edit(a, foreign),
+                            self._movil_facts, res, self._movil_can_order(foreign))
+        armonia.save()
+        detalles.save()
+        raw = movil.pack(cat)
+        have = (info.get("paquetes") or {}).get("catalogo") or [None]
+        if hashlib.sha256(raw).hexdigest()[:16] != have[0]:
+            cloud.put("catalogo", raw)
+        movil.update(songs=len(cat["songs"]), pls=len(cat["pls"]), queue=len(cat["queue"]))
+        ids = [o["id"] for o in cloud.changes()[0] if o["id"] in (st.get("results") or {})] if info.get("cambios") else []
+        if ids:
+            cloud.done(ids)
+        items = self._movil_covers_items(analysis, loose)
+        self._movil_cov = {k: (sig, kind, src) for k, sig, kind, src in items}
+        if not any(not movil.cover_file(k, s).exists() for k, s, _, _ in items):
+            raw = movil.pack(movil.covers_pack([(k, s) for k, s, _, _ in items]))
+            have = (info.get("paquetes") or {}).get("caratulas") or [None]
+            if hashlib.sha256(raw).hexdigest()[:16] != have[0]:
+                cloud.put("caratulas", raw)
+            movil.covers_prune([(k, s) for k, s, _, _ in items])
+
+    def movil_covers_todo(self):
+        """Carátulas que le faltan al celular, para que la ventana las dibuje en pequeño."""
+        srv, out = self._media_server(), []
+        for k, (sig, kind, src) in list(self._movil_cov.items()):
+            if not movil.cover_file(k, sig).exists():
+                out.append({"k": k, "sig": sig, "url": srv.collage_url(src) if kind == "c" else srv.cover_url(src)})
+        return {"ok": True, "todo": out[:400]}
+
+    def movil_cover_save(self, k, sig, data=""):
+        """Guarda una carátula pequeña (JPEG en base64; vacío = esa canción no trae imagen)."""
+        import base64
+        import caratulas
+        if (self._movil_cov.get(k) or [None])[0] != sig:
+            return {"ok": False, "error": "Esa carátula ya cambió."}
+        try:
+            raw = base64.b64decode(data or "", validate=True)
+        except ValueError:
+            raw = b"x"
+        if raw and (caratulas.kind(raw) != "image/jpeg" or len(raw) > 60_000):
+            return {"ok": False, "error": "Imagen no válida."}
+        f = movil.cover_file(k, sig)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(raw)
         return {"ok": True}
 
     # ---------- cambios hechos a mano en Rekordbox -> ¿también en Spotify? ----------
@@ -9075,53 +9468,54 @@ class Api:
         config.save(self._cfg)
         return {"ok": True, "dirs": self._noplaylist_dirs(), "auto": not clean, "detected": self._noplaylist_auto()}
 
-    def noplaylist(self):
+    def _noplaylist_scan(self):
         """Canciones que no son de ninguna playlist: descargas sueltas y las de «_SIn Playlist».
         Cada una con una playlist sugerida (donde más aparece ese artista)."""
-        def run():
-            import collections
-            names = self._noplaylist_names()
-            if names["renamed"]:
-                self._build_analysis(light=True)
-            analysis = self._analysis() or []
-            used = {plataforma.path_key(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
-            ib = self.inbox_status() if hasattr(self, "inbox_status") else {}
-            inbox_files = list(ib.get("loose") or [])
-            inbox = Path(self._cfg["inbox"])
-            for g in ib.get("groups") or []:
-                inbox_files += [str(p) for p in (inbox / g["name"]).rglob("*")
-                                if p.is_file() and p.suffix.lower() in biblioteca.AUDIO_EXT]
-            rows = [{"path": f, "where": "descargas"} for f in inbox_files]
-            for d in self._noplaylist_dirs():
-                for f in biblioteca.walk_audio(d):
-                    if plataforma.path_key(f) not in used and "_duplicados" not in Path(f).parts:
-                        rows.append({"path": f, "where": Path(d).name})
-            # sugerencia: la playlist donde más canciones tienes de ese artista
-            by_artist = collections.defaultdict(collections.Counter)
-            for pl in analysis:
-                if pl.get("pending") or pl.get("ignored") or pl.get("liked"):
-                    continue
-                for r in pl.get("tracks") or []:
-                    for a in (r.get("artists") or [])[:1]:
-                        by_artist[biblioteca.norm(a)][pl["id"]] += 1
-            for r in rows:
-                a, t = biblioteca.parse_file(Path(r["path"]))
-                r["artist"], r["title"] = a, t
-                c = by_artist.get(biblioteca.norm(a)) if a else None
-                r["suggest"] = c.most_common(1)[0][0] if c else None
-            pls = sorted(({"id": p["id"], "name": p["name"], "source": p.get("source") or fuentes.source_of(p["id"]),
-                           "folder": p.get("folder")}
-                          for p in analysis if not p.get("pending") and not p.get("ignored") and p["id"] != "liked"),
-                         key=lambda x: x["name"].lower())
-            sp = self._sp()
-            self._progress("Listo.", 1)
-            return {"rows": rows, "playlists": pls, "dest_root": self._cfg.get("dest_root"),
-                    "dirs": self._noplaylist_dirs(), "auto": not self._cfg.get("noplaylist_dirs"),
-                    "renamed": names["renamed"], "rename_pending": names["pending"], "nopl_name": self.NOPL_NAME,
-                    "analysis": analysis if names["renamed"] else None,
-                    "detected": self._noplaylist_auto(), "inbox": self._cfg.get("inbox"),
-                    "spotify": {"connected": sp.connected, "can_write": sp.can_write, "paused": spotify_api.paused_until()}}
-        return self._task(run, "noplaylist", "Canciones sin playlist")
+        import collections
+        names = self._noplaylist_names()
+        if names["renamed"]:
+            self._build_analysis(light=True)
+        analysis = self._analysis() or []
+        used = {plataforma.path_key(r["source"]) for pl in analysis for r in pl.get("tracks") or [] if r.get("source")}
+        ib = self.inbox_status() if hasattr(self, "inbox_status") else {}
+        inbox_files = list(ib.get("loose") or [])
+        inbox = Path(self._cfg["inbox"])
+        for g in ib.get("groups") or []:
+            inbox_files += [str(p) for p in (inbox / g["name"]).rglob("*")
+                            if p.is_file() and p.suffix.lower() in biblioteca.AUDIO_EXT]
+        rows = [{"path": f, "where": "descargas"} for f in inbox_files]
+        for d in self._noplaylist_dirs():
+            for f in biblioteca.walk_audio(d):
+                if plataforma.path_key(f) not in used and "_duplicados" not in Path(f).parts:
+                    rows.append({"path": f, "where": Path(d).name})
+        # sugerencia: la playlist donde más canciones tienes de ese artista
+        by_artist = collections.defaultdict(collections.Counter)
+        for pl in analysis:
+            if pl.get("pending") or pl.get("ignored") or pl.get("liked"):
+                continue
+            for r in pl.get("tracks") or []:
+                for a in (r.get("artists") or [])[:1]:
+                    by_artist[biblioteca.norm(a)][pl["id"]] += 1
+        for r in rows:
+            a, t = biblioteca.parse_file(Path(r["path"]))
+            r["artist"], r["title"] = a, t
+            c = by_artist.get(biblioteca.norm(a)) if a else None
+            r["suggest"] = c.most_common(1)[0][0] if c else None
+        pls = sorted(({"id": p["id"], "name": p["name"], "source": p.get("source") or fuentes.source_of(p["id"]),
+                       "folder": p.get("folder")}
+                      for p in analysis if not p.get("pending") and not p.get("ignored") and p["id"] != "liked"),
+                     key=lambda x: x["name"].lower())
+        sp = self._sp()
+        self._progress("Listo.", 1)
+        return {"rows": rows, "playlists": pls, "dest_root": self._cfg.get("dest_root"),
+                "dirs": self._noplaylist_dirs(), "auto": not self._cfg.get("noplaylist_dirs"),
+                "renamed": names["renamed"], "rename_pending": names["pending"], "nopl_name": self.NOPL_NAME,
+                "analysis": analysis if names["renamed"] else None,
+                "detected": self._noplaylist_auto(), "inbox": self._cfg.get("inbox"),
+                "spotify": {"connected": sp.connected, "can_write": sp.can_write, "paused": spotify_api.paused_until()}}
+
+    def noplaylist(self):
+        return self._task(self._noplaylist_scan, "noplaylist", "Canciones sin playlist")
 
     def _new_playlist_name(self, name, analysis):
         """Nombre válido para una playlist nueva. -> (nombre, pid si ya tienes una que se llama así)"""
@@ -10096,6 +10490,14 @@ class Api:
             self._progress("Unificación terminada.", 1)
             return {"result": res, "analysis": analysis}
         return self._task(run, "unify_apply", "Unificar repetidos", files=True)
+
+def movil_text(o, names):
+    """Un cambio del celular en palabras."""
+    song = f"«{o['name']}»" if isinstance(o.get("name"), str) and o["name"] else "Una canción"
+    a, b = names.get(o.get("from"), "una playlist"), names.get(o.get("to"), "una playlist")
+    return {"cls": f"{song[:140]} entró a «{b}»", "mv": f"{song[:140]} pasó de «{a}» a «{b}»",
+            "rm": f"{song[:140]} salió de «{a}»", "ord": f"{song[:140]}: nuevo puesto en «{a}»"}[o["k"]]
+
 
 def _front(api):
     """Lo que la ventana puede llamar: los métodos públicos de Api, cada uno envuelto para que un error

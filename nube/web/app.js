@@ -1,0 +1,257 @@
+// BrainOrder Móvil. Trabaja con la copia que mandó el computador: todo funciona sin internet.
+import { S, vista, nth, afterOf, add, drop, settle, norm } from './vista.js';
+import { Nube, keys, keyFrom, randomHex, guarda } from './nube.js';
+
+const $ = (id) => document.getElementById(id), main = $('main');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ICON = { disc: '<circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.4"/>', cls: '<rect x="3" y="7" width="10" height="12" rx="2.4"/><path d="M8 3.5h8.5A2.5 2.5 0 0 1 19 6v9"/>', chg: '<path d="M7 18V4M3.5 7.5L7 4l3.5 3.5M15 4v14M11.5 14.5L15 18l3.5-3.5"/>', find: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L19 19"/>', back: '<path d="M13.5 5L7.5 11l6 6"/>', go: '<path d="M4 11h14M12 5l6 6-6 6"/>', dots: '<path d="M4.5 11h.01M11 11h.01M17.5 11h.01" stroke-width="3.4"/>', tel: '<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>', cloud: '<path d="M6.5 17a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-.6A4.4 4.4 0 0 1 16 17z"/>', pc: '<rect x="4" y="4" width="14" height="10" rx="1.8"/><path d="M2 17.5h18"/>' };
+const I = (n) => `<svg class="i" viewBox="0 0 22 22" aria-hidden="true">${ICON[n]}</svg>`;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const plural = (n, a, b) => `${n.toLocaleString('es')} ${n === 1 ? a : b}`;
+
+let KEY = null, CLOUD = null, CAT = null, COV = {}, OPS = [], HIST = [], META = {};
+let V = null, UI = { scr: 'cls', open: null, grp: '', pos: 0, skip: [], q: '', shown: 0 }, NET = { busy: false, err: '', at: 0 };
+const look = () => (V ||= vista(CAT, OPS));
+const P = (id) => look().pl.get(id);
+
+// ---------- carátulas ----------
+const urls = new Map();
+function cover(k) { if (urls.has(k)) return urls.get(k); const d = COV[k], u = d ? URL.createObjectURL(new Blob([Uint8Array.from(atob(d), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })) : ''; urls.set(k, u); return u; }
+const hue = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
+const tint = (k) => `linear-gradient(160deg,hsl(${hue(k)} 46% 46%),hsl(${(hue(k) + 48) % 360} 52% 26%))`;
+const face = (k, name) => { const u = cover(k); return u ? `<img src="${u}" alt="" draggable="false">` : `<span>${esc(name || '')}</span>`; };
+const cv = (k, name) => `<div class="cv" style="${cover(k) ? '' : `background:${tint(k)}`}">${face(k, name)}</div>`;
+let ambK = null;
+function ambient(k) {
+  if (k === ambK) return; ambK = k;
+  const [a, b] = $('amb').children, set = (x, y) => { a.style.backgroundColor = x; b.style.backgroundColor = y; }, u = k && cover(k);
+  if (!u) { set(`hsl(${hue(k)} 46% 40%)`, `hsl(${(hue(k) + 48) % 360} 52% 30%)`); return; }
+  const im = new Image(); im.onload = () => { if (ambK !== k) return; const c = document.createElement('canvas'); c.width = c.height = 2; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 2, 2); const d = g.getImageData(0, 0, 2, 2).data, rgb = (i) => `rgb(${d[i]},${d[i + 1]},${d[i + 2]})`; set(rgb(0), rgb(12)); }; im.src = u;
+}
+
+// ---------- cambios ----------
+let saving = 0;
+function commit(ops) { OPS = ops; V = null; guarda.set('ops', OPS).catch(() => say('El celular no pudo guardar ese cambio: ¿queda espacio?')); clearTimeout(saving); saving = setTimeout(sync, 1200); }
+function change(o, msg) { const id = randomHex(12); commit(add(OPS, { id, s: 'local', at: Date.now(), ...o })); const made = OPS.find((x) => x.id === id || (x.t === o.t && !x.del && x.k === o.k)); paint(); say(msg, made ? () => undo(made.id) : null); }
+function undo(id) { const o = OPS.find((x) => x.id === id); commit(drop(OPS, id)); hush(); if (o && o.k === 'cls') UI.skip = UI.skip.filter((x) => x !== o.t); paint(); }
+let sayT = 0;
+function say(msg, back) { const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>${back ? '<button type="button">Deshacer</button>' : ''}`; if (back) t.querySelector('button').onclick = back; t.classList.add('on'); clearTimeout(sayT); sayT = setTimeout(hush, 4500); }
+const hush = () => $('toast').classList.remove('on');
+
+// ---------- nube ----------
+let again = false;
+async function sync() {
+  if (!CLOUD) return;
+  if (NET.busy) { again = true; return; }
+  NET.busy = true; let changed = false;
+  const mark = (id, f) => { OPS = OPS.flatMap((x) => (x.id === id ? f(x) : [x])); changed = true; };
+  try {
+    for (const o of OPS.slice()) {
+      const now = OPS.find((x) => x.id === o.id); if (!now) continue;
+      if (now.del && now.s === 'nube') {
+        try { await CLOUD.withdraw(o.id); mark(o.id, () => []); }
+        catch (e) { if (e.code === 409) { mark(o.id, (x) => [{ ...x, del: false, late: true }]); V = null; say('El computador ya estaba haciendo ese cambio.'); } else if (e.code !== 404) throw e; }
+      } else if (now.s === 'local') {
+        await CLOUD.send(now);
+        const cur = OPS.find((x) => x.id === o.id);
+        if (!cur) OPS.push({ ...now, s: 'nube', del: true });  // lo deshiciste mientras salía: se retira en la próxima
+        else if (cur.after !== now.after) { mark(o.id, (x) => [{ ...x, id: randomHex(12) }]); OPS.push({ ...now, s: 'nube', del: true }); again = true; }
+        else mark(o.id, (x) => [{ ...x, s: 'nube' }]);
+      }
+    }
+    const st = await CLOUD.status(), c = st.paquetes.catalogo, k = st.paquetes.caratulas;
+    if (c && c[0] !== META.cat) { const cat = await CLOUD.get('catalogo', c); if (cat.v !== 1) throw Object.assign(new Error('version'), { code: -1 }); CAT = cat; META.cat = c[0]; META.at = Date.now(); V = null; await guarda.set('cat', CAT); changed = true; }
+    if (CAT) { const { left, done } = settle(OPS, CAT.res); if (done.length) { OPS = left; HIST = done.reverse().concat(HIST).slice(0, 150); V = null; await guarda.set('hist', HIST); changed = true; const bad = done.filter((x) => !x.r).length; say(bad ? `${plural(bad, 'cambio no se pudo', 'cambios no se pudieron')} hacer: mira en Cambios.` : `${plural(done.length, 'cambio hecho', 'cambios hechos')} en el computador.`); } }
+    if (k && k[0] !== META.cov) { COV = await CLOUD.get('caratulas', k); META.cov = k[0]; for (const u of urls.values()) if (u) URL.revokeObjectURL(u); urls.clear(); ambK = null; await guarda.set('cov', COV); changed = true; }
+    NET.err = ''; NET.at = Date.now();
+  } catch (e) {
+    const was = NET.err; NET.err = e.code === 404 || e.code === 401 ? 'off' : e.code === 0 ? 'net' : e.code === -1 ? 'old' : 'fail';
+    if (was !== NET.err) changed = true; if (e.code === undefined) console.error(e);
+  }
+  NET.busy = false; await guarda.set('ops', OPS).catch(() => {}); await guarda.set('meta', META).catch(() => {});
+  if (changed || UI.scr === 'cam' || !CAT) { if (!drag && !$('sheet').firstChild) paint(true); }
+  if (again) { again = false; sync(); }
+}
+
+// ---------- pantallas ----------
+const NAV = [['vin', 'disc', 'Playlists'], ['cls', 'cls', 'Clasificar'], ['cam', 'chg', 'Cambios']];
+function paint(keep) {
+  const top = keep ? main.querySelector('.scroll')?.scrollTop : 0;
+  cancelAnimationFrame(raf);
+  $('nav').hidden = !KEY || !CAT;
+  if (!KEY) return viewLink();
+  if (!CAT) return viewWait();
+  const n = OPS.filter((o) => !o.del).length;
+  $('nav').innerHTML = NAV.map(([k, i, t]) => `<button type="button" data-a="go" data-v="${k}" ${UI.scr === k ? 'aria-current="page"' : ''}>${I(i)}${t}${k === 'cam' && n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</button>`).join('');
+  ({ cls: viewCls, vin: UI.open && P(UI.open) ? viewPl : viewVin, cam: viewCam })[UI.scr]();
+  const s = main.querySelector('.scroll'); if (s && top) s.scrollTop = top;
+}
+function viewLink(msg) {
+  ambient('BrainOrder'); main.innerHTML = `<div class="empty" style="padding-bottom:40px"><h2>Vincula tu computador</h2><p>En BrainOrder, abre Configuración → Celular y apunta la cámara de este celular al código.</p>
+    <form id="lf"><input class="field" id="lk" aria-label="Código de vinculación" placeholder="O pega aquí el código" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="go" style="margin-top:14px">Vincular</button></form>${msg ? `<p class="miss" role="alert" style="margin-top:14px;color:var(--miss)">${esc(msg)}</p>` : ''}</div>`;
+  $('lf').onsubmit = (e) => { e.preventDefault(); const k = keyFrom($('lk').value); if (k) link(k); else viewLink('Ese código no es de BrainOrder. Cópialo completo.'); };
+}
+function viewWait() {
+  ambient('BrainOrder');
+  const t = { off: ['Este celular ya no está vinculado', 'Muestra otra vez el código en BrainOrder → Configuración → Celular.'], net: ['Sin internet', 'La primera vez hace falta internet para recibir tu música.'], old: ['Hay que actualizar', 'Actualiza BrainOrder en el computador y vuelve a abrir esta app.'], fail: ['La nube no respondió', 'Se vuelve a intentar sola en un momento.'] }[NET.err] || ['Recibiendo tu música', 'Deja BrainOrder abierta en el computador: la primera vez puede tardar unos minutos.'];
+  main.innerHTML = `<div class="empty"><h2>${t[0]}</h2><p>${t[1]}</p>${NET.err ? `<button class="go" data-a="${NET.err === 'off' ? 'forget' : 'sync'}">${NET.err === 'off' ? 'Vincular de nuevo' : 'Intentar ya'}</button>` : ''}</div>`;
+}
+
+// clasificar
+const queue = () => { const all = look().queue, good = (x) => x.s.some(([p]) => P(p)), q = all.filter(good).concat(all.filter((x) => !good(x))),  // primero las que traen sugerencia
+  s = UI.skip.filter((i) => q.some((x) => x.i === i)); return q.filter((x) => !s.includes(x.i)).concat(s.map((i) => q.find((x) => x.i === i))); };
+function viewCls() {
+  const q = queue(), s = q[0];
+  ambient(s ? s.i : 'BrainOrder');
+  if (!s) { main.innerHTML = `<div class="hd"><h1>Clasificar</h1></div><div class="empty"><h2>Todo clasificado</h2><p>Cuando descargues música nueva, aparece aquí.</p></div>`; return; }
+  const sg = s.s.filter(([p]) => P(p)), f = [s.b && `${s.b} BPM`, s.k, s.e && `Energía ${s.e}`, s.g].filter(Boolean);
+  const w = (x) => `<b class="el">${esc(P(x[0]).n)}</b><small class="el">${esc(x[1])}</small>`;
+  main.innerHTML = `<div class="hd"><h1>Clasificar</h1><span class="mute num">${q.length === 1 ? 'Falta 1' : `Faltan ${q.length.toLocaleString('es')}`}</span></div>
+  <div class="cls"><div class="deck" id="deck">${q[1] ? `<div class="under" style="background:${tint(q[1].i)}"></div>` : ''}<div class="card" id="card" style="background:${tint(s.i)}">${cover(s.i) ? face(s.i) : ''}<div class="flag y el">${esc(sg[0] ? P(sg[0][0]).n : 'Elegir')}</div><div class="flag n">Saltar</div></div></div>
+  <div class="ttl"><h2 class="el">${esc(s.t)}</h2><div class="mute el">${esc(s.a || 'Sin artista')}</div>${f.length ? `<div class="facts num">${f.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>
+  <div class="sug">${sg[0] ? `<button class="go" data-a="cls" data-p="${esc(sg[0][0])}"><span style="min-width:0">${w(sg[0])}</span>${I('go')}</button>` : `<button class="go" data-a="pick"><span><b>Elegir playlist…</b><small>No hay una que se le parezca</small></span>${I('go')}</button>`}
+  ${sg[1] ? `<div class="two">${sg.slice(1, 3).map((x) => `<button class="soft" data-a="cls" data-p="${esc(x[0])}">${w(x)}</button>`).join('')}</div>` : ''}
+  <div class="two">${sg[0] ? '<button class="pl" data-a="pick">Otra playlist…</button>' : '<span></span>'}<button class="pl mute" data-a="skip">Saltar</button></div></div></div>`;
+  swipe($('deck'), $('card'), () => (sg[0] ? classify(sg[0][0]) : (pick('¿En cuál va?', classify), true)), skip);
+}
+let flying = false;
+function fly(dir, then) { const c = $('card'); if (!c || flying) return; if (calm()) { then(); return; } flying = true; c.style.transition = 'transform .24s var(--ease),opacity .24s'; c.style.transform = `translateX(${dir * 120}vw) rotate(${dir * 18}deg)`; c.style.opacity = 0; setTimeout(() => { flying = false; then(); }, 220); }
+function classify(pid) { const s = queue()[0]; if (!s || !P(pid)) return; const name = P(pid).n; fly(1, () => change({ k: 'cls', t: s.i, to: pid, name: s.t }, `En ${name}`)); return false; }
+function skip() { const s = queue()[0]; if (s) fly(-1, () => { UI.skip = UI.skip.filter((x) => x !== s.i).concat(s.i); paint(); }); }
+let drag = null;
+function swipe(el, card, yes, no) {
+  const [y, n] = card.querySelectorAll('.flag'), put = (d) => { card.style.transform = d ? `translateX(${d}px) rotate(${d / 22}deg)` : ''; y.style.opacity = Math.max(0, Math.min(1, (d - 14) / 60)); n.style.opacity = Math.max(0, Math.min(1, (-d - 14) / 60)); };
+  el.onpointerdown = (e) => { if (flying) return; drag = { x: e.clientX, d: 0 }; el.setPointerCapture(e.pointerId); card.style.transition = 'none'; };
+  el.onpointermove = (e) => { if (drag) put(drag.d = e.clientX - drag.x); };
+  el.onpointerup = el.onpointercancel = (e) => { if (!drag) return; const d = e.type === 'pointerup' ? drag.d : 0; drag = null; if (d < -90) return no(); if (d > 90 && !yes()) return; card.style.transition = 'transform .24s var(--ease)'; put(0); };
+}
+
+// vinilos
+let raf = 0;
+const groups = () => ['', ...[...new Set(look().pls.map((p) => p.g).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'))];
+const shelf = () => look().pls.filter((p) => !UI.grp || p.g === UI.grp).sort((a, b) => a.n.localeCompare(b.n, 'es', { sensitivity: 'base', numeric: true }));
+function viewVin() {
+  const gs = groups(); if (!gs.includes(UI.grp)) UI.grp = '';
+  const list = shelf(); UI.pos = Math.max(0, Math.min(list.length - 1, UI.pos));
+  main.innerHTML = `<div class="hd"><h1>Playlists</h1><button class="round" data-a="find" aria-label="Buscar una playlist">${I('find')}</button></div>
+  ${gs.length > 1 ? `<div class="tabs">${gs.map((g) => `<button data-a="grp" data-g="${esc(g)}" aria-pressed="${g === UI.grp}">${esc(g || 'Todas')}</button>`).join('')}</div>` : ''}
+  <div class="stage" id="stage"></div><div class="fr"><h2 class="el" id="fn"></h2><div class="mute num" id="fc"></div><button class="go" data-a="open">Abrir</button>
+  <input type="range" id="fr" aria-label="Pasar playlists rápido" min="0" max="${Math.max(0, list.length - 1)}" value="${Math.round(UI.pos)}"></div>`;
+  main.querySelector('.tabs [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  const st = $('stage'), pool = new Map(); let front = -1;
+  const draw = () => {
+    const f = Math.round(UI.pos), size = st.querySelector('.disc')?.offsetWidth || 220;
+    for (const [i, el] of pool) if (Math.abs(i - UI.pos) > 4) { el.remove(); pool.delete(i); }
+    for (let i = Math.max(0, f - 3); i <= Math.min(list.length - 1, f + 3); i++) {
+      let el = pool.get(i); const p = list[i];
+      if (!el) { el = document.createElement('div'); el.className = 'disc'; const c = cv(p.i, p.n); el.innerHTML = `<div class="vin"></div>${c}<div class="dim"></div><div class="ref">${cv(p.i, '')}</div>`; st.append(el); pool.set(i, el); }
+      const d = i - UI.pos, a = Math.abs(d), m = Math.min(a, 1), s = d < 0 ? -1 : 1;
+      el.style.zIndex = 100 - Math.round(a * 10); el.style.visibility = a > 3.4 ? 'hidden' : '';
+      el.style.transform = `perspective(760px) translateX(${s * (m * size * .63 + Math.max(0, a - 1) * size * .2)}px) scale(${1 - m * .2}) rotateY(${-s * m * 56}deg)`;
+      el.firstChild.style.transform = `translateY(${-(1 - m) * 34}%)`; el.children[2].style.opacity = m * .34;
+    }
+    if (f !== front && list[f]) { front = f; const p = list[f]; $('fn').textContent = p.n; $('fc').innerHTML = `${plural(p.t.length, 'canción', 'canciones')}${p.m ? ` · <span class="miss">${p.m === 1 ? 'falta' : 'faltan'} ${p.m.toLocaleString('es')}</span>` : ''}`; $('fr').value = f; ambient(p.i); }
+  };
+  const spring = (to, v = 0) => {
+    cancelAnimationFrame(raf); to = Math.max(0, Math.min(list.length - 1, to)); if (calm()) { UI.pos = to; draw(); return; }
+    let last = performance.now();
+    const step = (now) => { const dt = Math.min(.032, (now - last) / 1000); last = now; v += (-120 * (UI.pos - to) - 21 * v) * dt; UI.pos += v * dt; if (Math.abs(UI.pos - to) < .002 && Math.abs(v) < .02) { UI.pos = to; draw(); return; } draw(); raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  };
+  viewVin.spring = spring; draw(); draw();
+  $('fr').oninput = (e) => spring(+e.target.value);
+  st.onpointerdown = (e) => { cancelAnimationFrame(raf); st.setPointerCapture(e.pointerId); drag = { x: e.clientX, p: UI.pos, lx: e.clientX, lt: performance.now(), v: 0, moved: false }; };
+  st.onpointermove = (e) => { const d = drag; if (!d) return; const m = e.clientX - d.x, w = (st.querySelector('.disc')?.offsetWidth || 220) * .6; if (Math.abs(m) > 6) d.moved = true; if (!d.moved) return; const now = performance.now(), dt = Math.max(1, now - d.lt) / 1000; d.v = d.v * .6 - (e.clientX - d.lx) / w / dt * .4; d.lx = e.clientX; d.lt = now; UI.pos = Math.max(-.35, Math.min(list.length - .65, d.p - m / w)); draw(); };
+  st.onpointerup = st.onpointercancel = (e) => {
+    const d = drag; if (!d) return; drag = null;
+    if (d.moved) { const v = performance.now() - d.lt > 90 ? 0 : Math.max(-26, Math.min(26, d.v)); return spring(Math.round(UI.pos + v * .2), v); }
+    const f = Math.round(UI.pos); if (e.type !== 'pointerup') return spring(f);
+    const r = st.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, h = (st.querySelector('.disc')?.offsetWidth || 220) / 2;
+    if (Math.abs(x) < h) openPl(list[f]?.i); else spring(f + Math.sign(x));
+  };
+}
+function openPl(id) { if (!id) return; UI.open = id; UI.q = ''; UI.pos = Math.round(UI.pos); paint(); }
+
+// una playlist
+function viewPl() {
+  const p = P(UI.open); ambient(p.i);
+  main.innerHTML = `<button class="back" data-a="close">${I('back')}Playlists</button><div class="plh"><div class="box"><div class="vin"></div>${cv(p.i, p.n)}</div><div style="min-width:0"><h1>${esc(p.n)}</h1><div class="mute num" style="margin-top:6px;font-size:14px">${p.g ? esc(p.g) + ' · ' : ''}${plural(p.t.length, 'canción', 'canciones')}</div>${p.e ? '' : '<div class="mute" style="font-size:13px;margin-top:2px">Solo para ver: no es tuya</div>'}</div></div>
+  <div class="scroll" id="ls">${p.t.length > 12 ? `<input class="field" id="pq" type="search" aria-label="Buscar en esta playlist" placeholder="Buscar canción o artista" value="${esc(UI.q)}" style="margin-bottom:6px">` : ''}<div id="rows"></div></div>`;
+  const box = $('rows'), v = look(); let list = [], n = 0;
+  const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><div class="tx"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small></div><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
+  const fill = (k = 60) => { const q = norm(UI.q); list = []; p.t.forEach((x, i) => { if (!q || norm(v.songs[x][S.t] + ' ' + v.songs[x][S.a]).includes(q)) list.push(i); }); n = 0; box.innerHTML = list.length ? '' : `<p class="mute" style="padding:24px 0;text-align:center">${q ? 'Ninguna canción coincide.' : 'No tiene canciones.'}</p>`; more(k); };
+  fill(Math.max(60, UI.shown)); UI.shown = 0;
+  $('ls').onscroll = (e) => { const t = e.target; if (t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(80); UI.n = n; };
+  if ($('pq')) $('pq').oninput = (e) => { UI.q = e.target.value; fill(); };
+}
+function songMenu(i) {
+  const v = look(), p = P(UI.open), s = v.songs[p.t[i]], o = { t: s[0], from: p.i, n: nth(v, p, i), name: s[S.t] };
+  const keep = (f) => () => { UI.shown = UI.n || 0; const y = $('ls')?.scrollTop; f(); if ($('ls')) $('ls').scrollTop = y; };
+  const to = (k) => keep(() => change({ k: 'ord', ...o, after: afterOf(v, p, i, k) }, `Nuevo puesto en ${p.n}`)), can = p.o && s[S.has] && !UI.q;
+  sheet(s[S.t], [['Mover a otra playlist…', () => pick('Mover a', (d) => keep(() => change({ k: 'mv', ...o, to: d }, `Pasó a ${P(d).n}`))(), p.i)],
+    can && i > 0 && ['Subir un puesto', to(i - 1)], can && i < p.t.length - 1 && ['Bajar un puesto', to(i + 1)], can && i > 1 && ['Poner de primera', to(0)],
+    ['Quitar de esta playlist', keep(() => change({ k: 'rm', ...o }, `Salió de ${p.n}`)), 'bad']].filter(Boolean));
+}
+
+// cambios
+function viewCam() {
+  ambient('BrainOrder');
+  const ops = OPS.filter((o) => !o.del), local = ops.filter((o) => o.s === 'local').length, n = ops.length, name = (id) => P(id)?.n || 'una playlist';
+  const say = (o) => ({ cls: `Agregar a ${name(o.to)}`, mv: `${name(o.from)} → ${name(o.to)}`, rm: `Quitar de ${name(o.from)}`, ord: `Nuevo puesto en ${name(o.from)}` })[o.k];
+  const [t, d] = NET.err === 'off' ? ['Este celular ya no está vinculado', 'Muestra el código otra vez en BrainOrder → Configuración → Celular y vuelve a vincularlo.']
+    : !n ? ['No hay cambios por aplicar', 'Lo que organices aquí aparece en esta lista.']
+      : local ? [`${plural(local, 'cambio guardado', 'cambios guardados')} en el celular`, 'Se envían solos cuando haya internet.']
+        : [`${plural(n, 'cambio listo', 'cambios listos')} en la nube`, 'Se aplican cuando abras BrainOrder en el computador, con Rekordbox cerrado.'];
+  main.innerHTML = `<div class="hd"><h1>Cambios</h1></div><div class="scroll"><div class="panel"><div class="way"><div class="on"><span>${I('tel')}</span>Celular</div><i class="${n && !local ? 'on' : ''}"></i><div class="${n && !local ? 'on' : ''}"><span>${I('cloud')}</span>Nube</div><i></i><div><span>${I('pc')}</span>Computador</div></div><h2>${t}</h2><p>${d}</p></div>
+  ${ops.slice().reverse().map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small ${o.k === 'rm' ? 'class="miss"' : ''}>${esc(say(o))}</small></div>${o.late ? '<small>Haciéndose…</small>' : `<button class="undo" data-a="undo" data-id="${o.id}" aria-label="Deshacer: ${esc(o.name)}">Deshacer</button>`}</div>`).join('')}
+  ${HIST.length ? `<h2 class="sec">Ya resueltos</h2>${HIST.slice(0, 60).map((o) => `<div class="row chg"><div class="tx"><b>${esc(o.name)}</b><small>${esc(say(o))}</small>${o.w || !o.r ? `<small style="color:var(--${o.r ? 'org' : 'miss'})">${o.r ? '' : 'No se pudo. '}${esc(o.w)}</small>` : ''}</div><small>${o.r ? 'Hecho' : ''}</small></div>`).join('')}` : ''}
+  ${META.at ? `<p class="mute" style="margin-top:26px;text-align:center;font-size:13px">Música recibida ${esc(new Date(META.at).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</p>` : ''}<button class="quiet" style="margin-top:6px" data-a="forget">Desvincular este celular</button></div>`;
+}
+
+// ---------- hojas ----------
+let acts = [], back = null;
+function sheet(title, items, search) {
+  back ||= document.activeElement; acts = items;
+  const el = $('sheet'); el.hidden = false; el.innerHTML = `<button class="bg" data-a="shut" aria-label="Cerrar"></button><div class="pan" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2 class="el">${esc(title)}</h2>${search ? '<input class="field" id="sq" type="search" aria-label="Buscar playlist" placeholder="Buscar playlist">' : ''}<div class="ls" id="sl"></div></div>`;
+  const list = (q = '') => { $('sl').innerHTML = items.map(([t, , c, , sub], i) => (q && !norm(t + ' ' + (sub || '')).includes(q) ? '' : `<button class="it ${c || ''}" data-a="act" data-i="${i}"><span class="el">${esc(t)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`)).join('') || '<p class="mute" style="padding:14px">No hay ninguna con ese nombre.</p>'; };
+  list(); if (search) $('sq').oninput = (e) => list(norm(e.target.value)); else $('sl').querySelector('button')?.focus({ preventScroll: true });
+}
+function shut() { const el = $('sheet'); el.hidden = true; el.innerHTML = ''; if (back?.isConnected) back.focus({ preventScroll: true }); back = null; }
+function pick(title, go, not, all) { const l = look().pls.filter((p) => (all || (p.e && p.i !== 'liked')) && p.i !== not).sort((a, b) => a.n.localeCompare(b.n, 'es', { sensitivity: 'base', numeric: true })); sheet(title, l.map((p) => [p.n, () => go(p.i), '', 0, p.g]), true); }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('sheet').hidden) shut(); });
+
+// ---------- toques ----------
+const A = {
+  go: (d) => { UI.scr = d.v; UI.open = null; hush(); paint(); if (d.v === 'cam') sync(); },
+  cls: (d) => classify(d.p), pick: () => pick('¿En cuál va?', classify), skip,
+  grp: (d) => { UI.grp = d.g; UI.pos = 0; paint(); }, open: () => openPl(shelf()[Math.round(UI.pos)]?.i), close: () => { UI.open = null; paint(); },
+  find: () => pick('Ir a una playlist', (id) => { UI.grp = ''; UI.pos = shelf().findIndex((p) => p.i === id); paint(); }, null, true),
+  song: (d) => songMenu(+d.i), undo: (d) => undo(d.id), sync, shut,
+  act: (d) => { const f = acts[+d.i][1]; shut(); f(); },
+  forget: () => { const n = OPS.filter((o) => !o.del && o.s === 'local').length; sheet('¿Desvincular este celular?', [[n ? `Desvincular y perder ${plural(n, 'cambio sin enviar', 'cambios sin enviar')}` : 'Desvincular', forget, 'bad'], ['Cancelar', () => {}]]); },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset); });
+async function forget() { await guarda.clear(); KEY = CLOUD = CAT = null; OPS = []; HIST = []; META = {}; COV = {}; V = null; history.replaceState(null, '', '/'); paint(); }
+async function link(k) {
+  if (KEY && KEY !== k) await guarda.clear().then(() => { CAT = null; OPS = []; HIST = []; META = {}; COV = {}; V = null; });
+  KEY = k; await guarda.set('key', k); CLOUD = new Nube(await keys(k)); navigator.storage?.persist?.();
+  paint(); await sync();
+  if (CAT && !installed && !META.tip) { META.tip = 1; guarda.set('meta', META); sheet('Ponla como app', [[ios ? 'Toca Compartir y luego «Agregar a inicio»' : 'En el menú del navegador, «Agregar a la pantalla principal»', () => {}], ['Listo', () => {}]]); }
+}
+
+(async () => {
+  let key = null;
+  try { [key, CAT, COV, OPS, HIST, META] = await Promise.all(['key', 'cat', 'cov', 'ops', 'hist', 'meta'].map(guarda.get)); } catch (e) { console.error(e); }
+  COV ||= {}; OPS ||= []; HIST ||= []; META ||= {}; CAT ||= null;
+  const fresh = keyFrom(location.hash);
+  if (fresh && !(ios && !installed)) history.replaceState(null, '', '/');  // en iPhone el código se queda hasta instalarla (ver inicio.js)
+  KEY = key || null;
+  if (fresh && fresh !== key) await link(fresh); else if (key) { CLOUD = new Nube(await keys(key)); paint(); sync(); } else paint();
+  const tick = () => { if (!document.hidden) sync(); };
+  addEventListener('online', tick); document.addEventListener('visibilitychange', tick); setInterval(tick, 45000);
+  addEventListener('hashchange', () => { const k = keyFrom(location.hash); if (k && k !== KEY) link(k); });
+  addEventListener('resize', () => { if (UI.scr === 'vin' && !UI.open && CAT) paint(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch((e) => console.error(e));
+})();

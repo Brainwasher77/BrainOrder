@@ -1219,7 +1219,7 @@ def edit_by_ref(cfg, ops, progress=None):
     Agregar: al final y sin repetir (si ya la tiene, no se agrega otra vez). Quitar: todas las veces que esté ese
     archivo. «remove_one»: [rutas] repetidas en la playlist → se quita una sola copia (la última). -> {"added", "removed", "renamed", "deleted", "missing", "backup", "paths": {ref: [rutas]}}"""
     ops = [o for o in ops or [] if o.get("ref") and (o.get("add") or o.get("remove") or o.get("remove_one")
-                                                     or o.get("rename") or o.get("delete"))]
+                                                     or o.get("rename") or o.get("delete") or o.get("order"))]
     if not ops:
         return None
     try:
@@ -1279,6 +1279,13 @@ def edit_by_ref(cfg, ops, progress=None):
                     db.add_to_playlist(pl, content)
                     have.add(_k(r["source"]))
                     out["added"] += 1
+            if o.get("order"):  # mismo contenido, otro orden (lo que no se nombre queda al final, como estaba)
+                want = {_k(p): i for i, p in reversed(list(enumerate(o["order"])))}
+                rows = sorted((s for s in pl.Songs), key=lambda s: s.TrackNo or 0)
+                rows.sort(key=lambda s: want.get(_k(s.Content.FolderPath) if s.Content is not None else "", len(want)))
+                for i, s in enumerate(rows, 1):
+                    if s.TrackNo != i:
+                        s.TrackNo = i
             if o.get("rename") and pl.Name != o["rename"]:
                 db.rename_playlist(pl, o["rename"])
                 out["renamed"] += 1

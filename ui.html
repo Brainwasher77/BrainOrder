@@ -599,7 +599,7 @@ const SECS = [
   {k:'rb',    t:'Rekordbox', i:'disc', v:[['rbchg','Cambios','nRb'],['rblost','Perdidas','nLost'],['rbgrid','Grillas dudosas','nGrid'],['rbbpm','BPM por corregir','nBpm']]},
   {k:'usb',   t:'USB', i:'usb', v:[['usb','USB','nUsb']]},
   {k:'act',   t:'Actividad', i:'bell', v:[['notices','Notificaciones','nNot'],['hist','Historial','nHist']]},
-  {k:'conf',  t:'Configuración', i:'gear', v:[['general','General'],['conn','Conexiones','nConn'],['rules','Reglas','nRules']]},
+  {k:'conf',  t:'Configuración', i:'gear', v:[['general','General'],['movil','Celular'],['conn','Conexiones','nConn'],['rules','Reglas','nRules']]},
 ];
 const SEC_LAST = {};
 const secOf = v => SECS.find(s => s.v.some(x => x[0]===v));
@@ -3140,6 +3140,7 @@ function renderMainCore(){
   if(S.view==='notices'){ m.innerHTML = noticesView(); ntList(); return; }
   if(S.view==='rules'){ m.innerHTML = rulesView(); return; }
   if(S.view==='general'){ m.innerHTML = generalView(); return; }
+  if(S.view==='movil'){ m.innerHTML = movilView(); return; }
   if(S.view==='conn'){ m.innerHTML = connView(); return; }
   if(S.view==='usb'){ m.innerHTML = usbView(); return; }
   if(S.view==='hist'){ m.innerHTML = histView(); return; }
@@ -5919,6 +5920,57 @@ async function toDeemix(u){
     ` <a class="lnk" onclick="api().open_url(${jsq(u)})">Abrir en el navegador</a>`, true);
 }
 
+// ---------- Configuración → Celular: vincular con el código QR y ver qué cambios llegaron ----------
+const MV = {st:null, code:false, busy:false};
+async function movilLoad(){ try{ MV.st = await api().movil_status(MV.code); }catch(e){} if(S.view==='movil') renderMain(); }
+function movilAgo(t){ const m = Math.round((Date.now()/1000 - t)/60); return m<1 ? 'hace un momento' : m<60 ? `hace ${m} min` : m<2880 ? `hace ${Math.round(m/60)} h` : `hace ${Math.round(m/1440)} días`; }
+function movilWait(w){
+  if(!w || !w.count) return '';
+  const n = `${w.count} cambio${w.count>1?'s':''} del celular`;
+  if(w.kind==='dj') return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Cierra ${w.names.map(esc).join(' y ')} y se hacen solos.</div>`;
+  if(w.kind==='confirm') return `<div class="box warn"><b>${n}, y ${w.removes} quitan canciones de playlists.</b><br>Son muchas, así que te pregunto antes. Nunca se borra música y se puede deshacer en Historial.<div style="margin-top:10px"><button class="warn" onclick="movilSync(true)">Hacer los cambios</button></div></div>`;
+  if(w.kind==='analysis') return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Primero analiza tus playlists.</div>`;
+  return `<div class="box warn">${I.clock} <b>${n} esperando.</b> Spotify está en pausa o hay otra tarea en curso: se hacen solos después.</div>`;
+}
+function movilView(){
+  const x = MV.st; if(!x){ movilLoad(); return `<div class="rules"><h2>Celular</h2></div>`; }
+  const top = `<h2>Celular</h2><p class="hint">Organiza tu música desde el celular, aunque este computador esté apagado. Lo que cambies allá se hace aquí cuando abras BrainOrder.</p>`;
+  if(!x.available) return `<div class="rules">${top}<section><h3>Todavía no está disponible</h3><p class="hint" style="margin:0">Llega en una próxima versión.</p></section></div>`;
+  if(!x.linked) return `<div class="rules">${top}<section><h3>Vincular</h3>
+    <p class="hint">Se crea un código QR con la llave de tu buzón. A la nube solo sube información cifrada: los nombres de tus playlists y canciones, su BPM, key y energía, y las carátulas. Tu música y dónde la guardas no salen de este computador.</p>
+    <button class="primary" ${MV.busy?'disabled':''} onclick="movilLink()">${MV.busy?'Creando el código…':'Vincular mi celular'}</button></section></div>`;
+  return `<div class="rules">${top}${movilWait(x.waiting)}
+  <section><h3>Código para tu celular</h3>${x.qr ? `<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center"><div style="width:210px;border-radius:14px;overflow:hidden;line-height:0">${x.qr}</div>
+      <div style="flex:1 1 240px"><ol style="margin:0 0 12px;padding-left:20px;line-height:1.7"><li>Apunta la cámara del celular al código y abre el link.</li><li>En iPhone: Compartir → Agregar a inicio. En Android: menú → Agregar a la pantalla principal.</li><li>Si al abrirla te pide el código, cópialo aquí y pégalo allá.</li></ol>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="movilCopy()">${I.copy||''} Copiar código</button><button class="ghost" onclick="MV.code=false;movilLoad()">Ocultar</button></div></div></div>
+      <p class="hint" style="margin:14px 0 0">Quien tenga este código puede ver y organizar tus playlists. No lo compartas.</p>`
+    : `<p class="hint">Sirve para vincular otro celular o volver a vincular el tuyo.</p><button onclick="MV.code=true;movilLoad()">Mostrar código</button>`}</section>
+  <section><h3>Sincronización</h3><p class="hint">${x.error ? `<span style="color:var(--org)">${esc(x.error)}</span>` : x.last ? `Al día ${movilAgo(x.last)}: ${fmtN(x.pls)} playlists y ${fmtN(x.songs)} canciones.` : 'Preparando tu música para el celular. La primera vez puede tardar unos minutos.'} Revisa cada 2 minutos mientras BrainOrder esté abierta.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button ${MV.busy?'disabled':''} onclick="movilSync()">${I.refresh} ${MV.busy?'Sincronizando…':'Sincronizar ahora'}</button><button class="ghost" onclick="movilUnlink()">Desvincular…</button></div></section>
+  ${(x.log||[]).length ? `<section><h3>Cambios que llegaron</h3>${x.log.map(l=>`<div style="padding:7px 0;border-bottom:1px solid var(--line2)">${l.ok?I.ok:`<span style="color:var(--org)">${I.clock}</span>`} ${esc(l.text)}${l.ok?'':' <b style="color:var(--org)">No se pudo</b>'} <span class="art">${movilAgo(l.t)}${l.why?' · '+esc(l.why):''}</span></div>`).join('')}</section>` : ''}</div>`;
+}
+const fmtN = n => (n||0).toLocaleString('es');
+async function movilLink(){ MV.busy = true; renderMain(); const r = await api().movil_link(); MV.busy = false; if(!r.ok) toast(esc(r.error), true); else { MV.st = r; MV.code = true; } renderMain(); }
+function movilUnlink(){ modal(`<h3>¿Desvincular el celular?</h3><p>Se borra el buzón de la nube. El celular deja de recibir tu música y los cambios que no hayan llegado se pierden. Tu música no cambia.</p><div class="actions"><button onclick="closeModal()">Cancelar</button><button class="primary" onclick="movilUnlinkGo()">Desvincular</button></div>`); }
+async function movilUnlinkGo(){ closeModal(); const r = await api().movil_unlink(); if(!r.ok) toast(esc(r.error), true); MV.code = false; movilLoad(); }
+async function movilSync(ok){ MV.busy = true; renderMain(); const r = await api().movil_sync(!!ok); MV.busy = false; if(r.ok===false) toast(esc(r.error), true); await movilLoad(); }
+async function movilCopy(){ const r = await api().copy_text(MV.st.url); toast(r && r.ok===false ? 'No pude copiar el código.' : 'Código copiado. Pégalo en la app del celular.'); }
+window.onMovil = async x => {
+  if((x.applied||[]).length){
+    await stRefresh(); render(); loadHist();
+    const ok = x.applied.filter(a=>a.ok).length, no = x.applied.length - ok;
+    toast(`${ok?`${I.ok} ${ok} cambio${ok>1?'s':''} de tu celular ${ok>1?'quedaron hechos':'quedó hecho'}.`:''}${no?`${ok?'<br>':''}<span style="color:var(--org)">${no} no se ${no>1?'pudieron':'pudo'} hacer.</span>`:''} <a class="lnk" onclick="show('movil')">Ver</a>`, !ok);
+  }
+  if(S.view==='movil') movilLoad();
+  movilCovers();
+};
+// las carátulas del celular van pequeñas: las dibuja la ventana (sin librerías de imágenes) y quedan guardadas
+async function movilCovers(){
+  if(MV.cov) return; MV.cov = true;
+  try{ for(let k=0;k<8;k++){ const t = ((await api().movil_covers_todo())||{}).todo || []; if(!t.length) break;
+    for(const x of t){ const im = await cvImg(x.url); let d = ''; if(im){ const [c, g] = cvCanvas(300); cvDraw(g, im, 0, 0, 300); d = c.toDataURL('image/jpeg', .74).split(',')[1]; } await api().movil_cover_save(x.k, x.sig, d); await new Promise(r=>setTimeout(r, 15)); } } }
+  catch(e){} finally{ MV.cov = false; }
+}
 // ---------- Configuración → General (antes, la ventana «Ajustes») ----------
 // Cada ajuste vive en un solo sitio: carpetas, links y la app aquí; Spotify y programas de DJ en Conexiones; exclusiones y prioridad en Reglas.
 let GX = null;

@@ -1,0 +1,1 @@
+{ "name": "brainorder-movil", "private": true, "type": "module", "scripts": { "dev": "wrangler dev", "migrar": "wrangler d1 migrations apply brainorder-buzon --remote", "publicar": "wrangler deploy" }, "devDependencies": { "wrangler": "^4" } }
