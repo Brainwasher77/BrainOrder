@@ -1,6 +1,8 @@
 // Buzón de BrainOrder Móvil. Guarda texto cifrado y nada más: el catálogo que sube el computador y los cambios que
 // manda el celular. La llave viaja en el código QR y nunca llega aquí, así que este servicio no puede leer tu música.
-const ID = /^[0-9a-f]{32}$/, TOKEN = /^[0-9a-f]{64}$/, NAME = /^(catalogo|caratulas)$/, VERSION = /^[0-9a-f]{16}$/, OP = /^[0-9a-f]{24}$/;
+import { fragment } from './fragmento.js';
+
+const ID = /^[0-9a-f]{32}$/, TOKEN = /^[0-9a-f]{64}$/, NAME = /^(catalogo|caratulas(-[0-9a-f])?)$/, VERSION = /^[0-9a-f]{16}$/, OP = /^[0-9a-f]{24}$/;
 const B64 = /^[A-Za-z0-9_-]+$/;
 const MAX_CHUNK = 1_400_000, MAX_CHUNKS = 12, MAX_OP = 4_000, MAX_OPS = 2_000, MAX_LIST = 200;
 
@@ -74,6 +76,11 @@ async function api(req, env, path) {
       const r = await db.prepare('SELECT datos FROM trozos WHERE buzon = ? AND nombre = ? AND version = ? AND i = ?').bind(box, a, v, i).first();
       return r ? new Response(r.datos, { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } }) : fail(404, 'version');
     }
+  }
+
+  if (what === 'escuchar' && m === 'GET') {  // no se guarda qué buscas
+    const q = new URL(req.url).searchParams, t = (q.get('t') || '').slice(0, 200), c = t && await fragment((q.get('a') || '').slice(0, 200), t);
+    return c ? json(c) : fail(404, 'sin fragmento');
   }
 
   if (what === 'cambios') {

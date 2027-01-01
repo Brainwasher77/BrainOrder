@@ -44,6 +44,7 @@ export class Nube {
     const { k, t, to, from, n, after, name } = o;
     await this.call('PUT', '/cambios/' + o.id, seal(this.k.enc, JSON.stringify({ k, t, to, from, n, after, name: String(name || '').slice(0, 200) }), 'cambio:' + o.id));
   }
+  async listen(a, t) { return (await this.call('GET', `/escuchar?a=${encodeURIComponent(a)}&t=${encodeURIComponent(t)}`)).json(); }
   async withdraw(id) { await this.call('DELETE', '/cambios/' + id); }
 }
 

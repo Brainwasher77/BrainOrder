@@ -6131,12 +6131,19 @@ class Api:
             cloud.done(ids)
         items = self._movil_covers_items(analysis, loose)
         self._movil_cov = {k: (sig, kind, src) for k, sig, kind, src in items}
-        if not any(not movil.cover_file(k, s).exists() for k, s, _, _ in items):
-            raw = movil.pack(movil.covers_pack([(k, s) for k, s, _, _ in items]))
-            have = (info.get("paquetes") or {}).get("caratulas") or [None]
-            if hashlib.sha256(raw).hexdigest()[:16] != have[0]:
-                cloud.put("caratulas", raw)
-            movil.covers_prune([(k, s) for k, s, _, _ in items])
+        # en 16 partes y con las que ya estén dibujadas: una que falle no frena a las demás, y un cambio sube poco
+        packs = info.get("paquetes") or {}
+        for name, part in movil.covers_parts([(k, s) for k, s, _, _ in items]).items():
+            raw = movil.pack(part)
+            if hashlib.sha256(raw).hexdigest()[:16] != (packs.get(name) or [None])[0] and (part or name in packs):
+                cloud.put(name, raw)
+        movil.covers_prune([(k, s) for k, s, _, _ in items])
+
+    def movil_covers_done(self):
+        """La ventana terminó de dibujar: se suben ya, sin esperar la próxima vuelta."""
+        if movil.load().get("key"):
+            threading.Thread(target=self._movil_round, daemon=True).start()
+        return {"ok": True}
 
     def movil_covers_todo(self):
         """Carátulas que le faltan al celular, para que la ventana las dibuje en pequeño."""

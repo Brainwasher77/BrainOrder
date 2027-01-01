@@ -5966,10 +5966,11 @@ window.onMovil = async x => {
 };
 // las carátulas del celular van pequeñas: las dibuja la ventana (sin librerías de imágenes) y quedan guardadas
 async function movilCovers(){
-  if(MV.cov) return; MV.cov = true;
+  if(MV.cov) return; MV.cov = true; let made = 0;
   try{ for(let k=0;k<8;k++){ const t = ((await api().movil_covers_todo())||{}).todo || []; if(!t.length) break;
-    for(const x of t){ const im = await cvImg(x.url); let d = ''; if(im){ const [c, g] = cvCanvas(300); cvDraw(g, im, 0, 0, 300); d = c.toDataURL('image/jpeg', .74).split(',')[1]; } await api().movil_cover_save(x.k, x.sig, d); await new Promise(r=>setTimeout(r, 15)); } } }
+    for(const x of t){ const im = await cvImg(x.url); let d = ''; if(im){ const [c, g] = cvCanvas(300); cvDraw(g, im, 0, 0, 300); for(const q of [.72,.55,.4,.25]){ d = c.toDataURL('image/jpeg', q).split(',')[1]; if(d.length < 60000) break; } if(d.length >= 78000) d = ''; } const r = await api().movil_cover_save(x.k, x.sig, d); made++; if(r && r.ok===false && d) await api().movil_cover_save(x.k, x.sig, ''); await new Promise(r=>setTimeout(r, 15)); } } }
   catch(e){} finally{ MV.cov = false; }
+  if(made) api().movil_covers_done();
 }
 // ---------- Configuración → General (antes, la ventana «Ajustes») ----------
 // Cada ajuste vive en un solo sitio: carpetas, links y la app aquí; Spotify y programas de DJ en Conexiones; exclusiones y prioridad en Reglas.

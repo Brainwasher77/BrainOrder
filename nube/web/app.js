@@ -4,8 +4,9 @@ import { Nube, keys, keyFrom, randomHex, guarda } from './nube.js';
 
 const $ = (id) => document.getElementById(id), main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const ICON = { disc: '<circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.4"/>', cls: '<rect x="3" y="7" width="10" height="12" rx="2.4"/><path d="M8 3.5h8.5A2.5 2.5 0 0 1 19 6v9"/>', chg: '<path d="M7 18V4M3.5 7.5L7 4l3.5 3.5M15 4v14M11.5 14.5L15 18l3.5-3.5"/>', find: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L19 19"/>', back: '<path d="M13.5 5L7.5 11l6 6"/>', go: '<path d="M4 11h14M12 5l6 6-6 6"/>', dots: '<path d="M4.5 11h.01M11 11h.01M17.5 11h.01" stroke-width="3.4"/>', tel: '<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>', cloud: '<path d="M6.5 17a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-.6A4.4 4.4 0 0 1 16 17z"/>', pc: '<rect x="4" y="4" width="14" height="10" rx="1.8"/><path d="M2 17.5h18"/>' };
+const ICON = { disc: '<circle cx="11" cy="11" r="8"/><circle cx="11" cy="11" r="2.4"/>', cls: '<rect x="3" y="7" width="10" height="12" rx="2.4"/><path d="M8 3.5h8.5A2.5 2.5 0 0 1 19 6v9"/>', chg: '<path d="M7 18V4M3.5 7.5L7 4l3.5 3.5M15 4v14M11.5 14.5L15 18l3.5-3.5"/>', find: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L19 19"/>', back: '<path d="M13.5 5L7.5 11l6 6"/>', go: '<path d="M4 11h14M12 5l6 6-6 6"/>', dots: '<path d="M4.5 11h.01M11 11h.01M17.5 11h.01" stroke-width="3.4"/>', play: '<path d="M7 4.2v13.6a.8.8 0 0 0 1.2.7l10.4-6.8a.8.8 0 0 0 0-1.4L8.2 3.5A.8.8 0 0 0 7 4.2z"/>', pause: '<rect x="5" y="4" width="4.2" height="14" rx="1.2"/><rect x="12.8" y="4" width="4.2" height="14" rx="1.2"/>', wait: '<path d="M11 4a7 7 0 1 1-7 7"/>', tel: '<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>', cloud: '<path d="M6.5 17a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-.6A4.4 4.4 0 0 1 16 17z"/>', pc: '<rect x="4" y="4" width="14" height="10" rx="1.8"/><path d="M2 17.5h18"/>' };
 const I = (n) => `<svg class="i" viewBox="0 0 22 22" aria-hidden="true">${ICON[n]}</svg>`;
+const PP = `<svg class="i f a" viewBox="0 0 22 22" aria-hidden="true">${ICON.play}</svg><svg class="i f b" viewBox="0 0 22 22" aria-hidden="true">${ICON.pause}</svg><svg class="i w" viewBox="0 0 22 22" aria-hidden="true">${ICON.wait}</svg>`;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -26,10 +27,42 @@ const cv = (k, name) => `<div class="cv" style="${cover(k) ? '' : `background:${
 let ambK = null;
 function ambient(k) {
   if (k === ambK) return; ambK = k;
-  const [a, b] = $('amb').children, set = (x, y) => { a.style.backgroundColor = x; b.style.backgroundColor = y; }, u = k && cover(k);
+  const [a, b] = $('amb').children, set = (x, y) => { a.style.backgroundColor = x; b.style.backgroundColor = y; document.documentElement.style.backgroundColor = `color-mix(in srgb, ${y} 20%, #0f1117)`; }, u = k && cover(k);
   if (!u) { set(`hsl(${hue(k)} 46% 40%)`, `hsl(${(hue(k) + 48) % 360} 52% 30%)`); return; }
   const im = new Image(); im.onload = () => { if (ambK !== k) return; const c = document.createElement('canvas'); c.width = c.height = 2; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 2, 2); const d = g.getImageData(0, 0, 2, 2).data, rgb = (i) => `rgb(${d[i]},${d[i + 1]},${d[i + 2]})`; set(rgb(0), rgb(12)); }; im.src = u;
 }
+
+// ---------- preescucha (30 segundos de Deezer o Apple Music, con internet) ----------
+const au = new Audio(); au.preload = 'auto';
+let LIS = { id: null, st: '', n: 0 }, primed = false;
+const silence = () => { const b = new Uint8Array(44 + 800), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 836, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, 800, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
+function lisMark() {
+  const p = LIS.st === 'on' || LIS.st === 'off' ? Math.min(1, au.currentTime / (au.duration || 30)) : 0;
+  for (const el of main.querySelectorAll('[data-sid]')) {
+    const me = el.dataset.sid === LIS.id && LIS.st; if (me) el.dataset.st = LIS.st; else delete el.dataset.st;
+    el.style.setProperty('--p', me ? p.toFixed(4) : 0); el.setAttribute('aria-pressed', me && LIS.st === 'on' ? 'true' : 'false');
+    const n = el.querySelector('.sec-n'); if (n) n.textContent = '0:' + String(Math.floor(me ? au.currentTime : 0)).padStart(2, '0');
+  }
+}
+function lisStop() { if (!LIS.id) return; LIS = { id: null, st: '', n: LIS.n + 1 }; au.pause(); lisMark(); }
+async function listen(id, artist, title) {
+  if (LIS.id === id && LIS.st === 'on') { au.pause(); LIS.st = 'off'; return lisMark(); }
+  if (LIS.id === id && LIS.st === 'off') { LIS.st = 'on'; lisMark(); return au.play().catch(() => lisStop()); }
+  if (LIS.id === id) return lisStop();
+  const n = LIS.n + 1; LIS = { id, st: 'load', n }; au.pause();
+  if (!primed) { primed = true; au.src = silence(); au.play().catch(() => {}); }  // iOS solo deja sonar lo que empieza con tu toque
+  lisMark();
+  try {
+    const r = await CLOUD.listen(artist, title); if (LIS.n !== n) return;
+    au.src = r.url; await au.play(); if (LIS.n !== n) return;
+    LIS.st = 'on'; lisMark();
+  } catch (e) {
+    if (LIS.n !== n) return; lisStop();
+    say(e.code === 0 ? 'Para escuchar hace falta internet.' : e.code === 404 ? 'Deezer y Apple Music no tienen un fragmento de esta.' : 'No se pudo escuchar esta canción.');
+  }
+}
+au.ontimeupdate = () => { if (LIS.st === 'on') lisMark(); };
+au.onended = () => { if (LIS.st === 'on') lisStop(); };
 
 // ---------- cambios ----------
 let saving = 0;
@@ -61,10 +94,18 @@ async function sync() {
         else mark(o.id, (x) => [{ ...x, s: 'nube' }]);
       }
     }
-    const st = await CLOUD.status(), c = st.paquetes.catalogo, k = st.paquetes.caratulas;
+    const st = await CLOUD.status(), c = st.paquetes.catalogo;
     if (c && c[0] !== META.cat) { const cat = await CLOUD.get('catalogo', c); if (cat.v !== 1) throw Object.assign(new Error('version'), { code: -1 }); CAT = cat; META.cat = c[0]; META.at = Date.now(); V = null; await guarda.set('cat', CAT); changed = true; }
     if (CAT) { const { left, done } = settle(OPS, CAT.res); if (done.length) { OPS = left; HIST = done.reverse().concat(HIST).slice(0, 150); V = null; await guarda.set('hist', HIST); changed = true; const bad = done.filter((x) => !x.r).length; say(bad ? `${plural(bad, 'cambio no se pudo', 'cambios no se pudieron')} hacer: mira en Cambios.` : `${plural(done.length, 'cambio hecho', 'cambios hechos')} en el computador.`); } }
-    if (k && k[0] !== META.cov) { COV = await CLOUD.get('caratulas', k); META.cov = k[0]; for (const u of urls.values()) if (u) URL.revokeObjectURL(u); urls.clear(); ambK = null; await guarda.set('cov', COV); changed = true; }
+    const had = META.covs || {};
+    for (const [name, ver] of Object.entries(st.paquetes)) {  // las carátulas llegan por partes: se ven a medida que llegan
+      if (!name.startsWith('caratulas') || had[name]?.v === ver[0]) continue;
+      const got = await CLOUD.get(name, ver);
+      for (const x of had[name]?.k || []) delete COV[x];
+      Object.assign(COV, got); had[name] = { v: ver[0], k: Object.keys(got) }; META.covs = had;
+      for (const u of urls.values()) if (u) URL.revokeObjectURL(u); urls.clear(); ambK = null; changed = true;
+      await guarda.set('cov', COV); await guarda.set('meta', META);
+    }
     NET.err = ''; NET.at = Date.now();
   } catch (e) {
     const was = NET.err; NET.err = e.code === 404 || e.code === 401 ? 'off' : e.code === 0 ? 'net' : e.code === -1 ? 'old' : 'fail';
@@ -79,7 +120,7 @@ async function sync() {
 const NAV = [['vin', 'disc', 'Playlists'], ['cls', 'cls', 'Clasificar'], ['cam', 'chg', 'Cambios']];
 function paint(keep) {
   const top = keep ? main.querySelector('.scroll')?.scrollTop : 0;
-  cancelAnimationFrame(raf);
+  cancelAnimationFrame(raf); if (!keep) lisStop();
   $('nav').hidden = !KEY || !CAT;
   if (!KEY) return viewLink();
   if (!CAT) return viewWait();
@@ -87,6 +128,7 @@ function paint(keep) {
   $('nav').innerHTML = NAV.map(([k, i, t]) => `<button type="button" data-a="go" data-v="${k}" ${UI.scr === k ? 'aria-current="page"' : ''}>${I(i)}${t}${k === 'cam' && n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</button>`).join('');
   ({ cls: viewCls, vin: UI.open && P(UI.open) ? viewPl : viewVin, cam: viewCam })[UI.scr]();
   const s = main.querySelector('.scroll'); if (s && top) s.scrollTop = top;
+  if (LIS.id) lisMark();
 }
 function viewLink(msg) {
   ambient('BrainOrder'); main.innerHTML = `<div class="empty" style="padding-bottom:40px"><h2>Vincula tu computador</h2><p>En BrainOrder, abre Configuración → Celular y apunta la cámara de este celular al código.</p>
@@ -111,6 +153,7 @@ function viewCls() {
   main.innerHTML = `<div class="hd"><h1>Clasificar</h1><span class="mute num">${q.length === 1 ? 'Falta 1' : `Faltan ${q.length.toLocaleString('es')}`}</span></div>
   <div class="cls"><div class="deck" id="deck">${q[1] ? `<div class="under" style="background:${tint(q[1].i)}"></div>` : ''}<div class="card" id="card" style="background:${tint(s.i)}">${cover(s.i) ? face(s.i) : ''}<div class="flag y el">${esc(sg[0] ? P(sg[0][0]).n : 'Elegir')}</div><div class="flag n">Saltar</div></div></div>
   <div class="ttl"><h2 class="el">${esc(s.t)}</h2><div class="mute el">${esc(s.a || 'Sin artista')}</div>${f.length ? `<div class="facts num">${f.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>
+  <button type="button" class="play" data-a="play" data-sid="${esc(s.i)}" aria-label="Escuchar 30 segundos"><span class="round">${PP}</span><span class="bar"><i></i></span><span class="num sec-n">0:00</span></button>
   <div class="sug">${sg[0] ? `<button class="go" data-a="cls" data-p="${esc(sg[0][0])}"><span style="min-width:0">${w(sg[0])}</span>${I('go')}</button>` : `<button class="go" data-a="pick"><span><b>Elegir playlist…</b><small>No hay una que se le parezca</small></span>${I('go')}</button>`}
   ${sg[1] ? `<div class="two">${sg.slice(1, 3).map((x) => `<button class="soft" data-a="cls" data-p="${esc(x[0])}">${w(x)}</button>`).join('')}</div>` : ''}
   <div class="two">${sg[0] ? '<button class="pl" data-a="pick">Otra playlist…</button>' : '<span></span>'}<button class="pl mute" data-a="skip">Saltar</button></div></div></div>`;
@@ -180,7 +223,7 @@ function viewPl() {
   main.innerHTML = `<button class="back" data-a="close">${I('back')}Playlists</button><div class="plh"><div class="box"><div class="vin"></div>${cv(p.i, p.n)}</div><div style="min-width:0"><h1>${esc(p.n)}</h1><div class="mute num" style="margin-top:6px;font-size:14px">${p.g ? esc(p.g) + ' · ' : ''}${plural(p.t.length, 'canción', 'canciones')}</div>${p.e ? '' : '<div class="mute" style="font-size:13px;margin-top:2px">Solo para ver: no es tuya</div>'}</div></div>
   <div class="scroll" id="ls">${p.t.length > 12 ? `<input class="field" id="pq" type="search" aria-label="Buscar en esta playlist" placeholder="Buscar canción o artista" value="${esc(UI.q)}" style="margin-bottom:6px">` : ''}<div id="rows"></div></div>`;
   const box = $('rows'), v = look(); let list = [], n = 0;
-  const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><div class="tx"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small></div><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
+  const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><button type="button" class="tx" data-a="play" data-i="${i}" data-sid="${esc(i + ':' + s[0])}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small><span class="bar"><i></i></span></span></button><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
   const fill = (k = 60) => { const q = norm(UI.q); list = []; p.t.forEach((x, i) => { if (!q || norm(v.songs[x][S.t] + ' ' + v.songs[x][S.a]).includes(q)) list.push(i); }); n = 0; box.innerHTML = list.length ? '' : `<p class="mute" style="padding:24px 0;text-align:center">${q ? 'Ninguna canción coincide.' : 'No tiene canciones.'}</p>`; more(k); };
   fill(Math.max(60, UI.shown)); UI.shown = 0;
   $('ls').onscroll = (e) => { const t = e.target; if (t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(80); UI.n = n; };
@@ -228,7 +271,8 @@ const A = {
   cls: (d) => classify(d.p), pick: () => pick('¿En cuál va?', classify), skip,
   grp: (d) => { UI.grp = d.g; UI.pos = 0; paint(); }, open: () => openPl(shelf()[Math.round(UI.pos)]?.i), close: () => { UI.open = null; paint(); },
   find: () => pick('Ir a una playlist', (id) => { UI.grp = ''; UI.pos = shelf().findIndex((p) => p.i === id); paint(); }, null, true),
-  song: (d) => songMenu(+d.i), undo: (d) => undo(d.id), sync, shut,
+  song: (d) => songMenu(+d.i),
+  play: (d) => { if (UI.scr === 'cls') { const q = queue()[0]; return q && listen(q.i, q.a, q.t); } const s = look().songs[P(UI.open).t[+d.i]]; listen(d.sid, s[S.a], s[S.t]); }, undo: (d) => undo(d.id), sync, shut,
   act: (d) => { const f = acts[+d.i][1]; shut(); f(); },
   forget: () => { const n = OPS.filter((o) => !o.del && o.s === 'local').length; sheet('¿Desvincular este celular?', [[n ? `Desvincular y perder ${plural(n, 'cambio sin enviar', 'cambios sin enviar')}` : 'Desvincular', forget, 'bad'], ['Cancelar', () => {}]]); },
 };
@@ -250,7 +294,7 @@ async function link(k) {
   KEY = key || null;
   if (fresh && fresh !== key) await link(fresh); else if (key) { CLOUD = new Nube(await keys(key)); paint(); sync(); } else paint();
   const tick = () => { if (!document.hidden) sync(); };
-  addEventListener('online', tick); document.addEventListener('visibilitychange', tick); setInterval(tick, 45000);
+  addEventListener('online', tick); document.addEventListener('visibilitychange', () => { if (document.hidden) lisStop(); tick(); }); setInterval(tick, 45000);
   addEventListener('hashchange', () => { const k = keyFrom(location.hash); if (k && k !== KEY) link(k); });
   addEventListener('resize', () => { if (UI.scr === 'vin' && !UI.open && CAT) paint(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch((e) => console.error(e));

@@ -155,6 +155,22 @@ k = next(iter(o._movil_cov))
 sig = o._movil_cov[k][0]
 assert not o.movil_cover_save(k, "otra", "")["ok"] and not o.movil_cover_save(k, sig, "aG9sYQ==")["ok"] and o.movil_cover_save(k, sig, "")["ok"]
 assert k not in [x["k"] for x in o.movil_covers_todo()["todo"]]
+# una carátula que falta no frena a las demás: suben por partes, y solo la parte que cambió
+items = [(f"p{i}", "s") for i in range(40)]
+for kk, ss in items[:-1]:
+    f = M.cover_file(kk, ss)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"\xff\xd8\xff" + kk.encode())
+parts = M.covers_parts(items)
+assert len(parts) == 16 and sum(len(x) for x in parts.values()) == 39 and "p39" not in {k for x in parts.values() for k in x}
+o._movil_covers_items = lambda a, l: [(kk, ss, "c", "x") for kk, ss in items]
+Nube.packs = {k: v for k, v in Nube.packs.items() if not k.startswith("car")}
+o.movil_sync()
+had = {k: v[0] for k, v in Nube.packs.items() if k.startswith("car")}
+assert had and set(had) <= set(parts), had
+M.cover_file(*items[-1]).write_bytes(b"\xff\xd8\xffnueva")
+o.movil_sync()
+assert sum(Nube.packs[k][0] != had.get(k) for k in Nube.packs if k.startswith("car")) == 1
 assert o.movil_unlink()["ok"] and not M.load() and not o.movil_status()["linked"]
 print("computador ok")
 

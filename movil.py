@@ -361,6 +361,14 @@ def covers_pack(items):
     return out
 
 
+def covers_parts(items):
+    """Las carátulas repartidas en 16 paquetes fijos. items: [(clave, firma)] -> {nombre del paquete: {clave: JPEG}}"""
+    by = {f"caratulas-{x}": [] for x in "0123456789abcdef"}
+    for k, sig in items:
+        by["caratulas-" + hashlib.sha1(k.encode("utf-8", "replace")).hexdigest()[0]].append((k, sig))
+    return {name: covers_pack(part) for name, part in by.items()}
+
+
 def covers_prune(items):
     keep = {cover_file(k, s).name for k, s in items}
     try:
