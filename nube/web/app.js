@@ -61,13 +61,30 @@ function warm(a, t) {
   return x.p;
 }
 const warmSoon = (list) => { clearTimeout(warmT); if (CLOUD && !document.hidden && !navigator.connection?.saveData) warmT = setTimeout(async () => { for (const [a, t] of list) await warm(a, t); }, 250); };
+const lisPos = () => SK?.id === LIS.id && SK ? SK.p : LIS.want ?? (LIS.st === 'on' || LIS.st === 'off' ? Math.min(1, au.currentTime / (au.duration || 30)) : 0);
+function lisDraw(el, p) {
+  const sec = Math.floor(p * (au.duration || 30)); el.style.setProperty('--p', p.toFixed(4));
+  const n = el.querySelector('.sec-n'), k = el.querySelector('[role=slider]'), t = '0:' + String(sec).padStart(2, '0');
+  if (n && n.textContent !== t) { n.textContent = t; k.setAttribute('aria-valuenow', sec); k.setAttribute('aria-valuetext', `${sec} segundos`); }
+}
 function lisMark() {
-  const p = LIS.st === 'on' || LIS.st === 'off' ? Math.min(1, au.currentTime / (au.duration || 30)) : 0;
   for (const el of main.querySelectorAll('[data-sid]')) {
     const me = el.dataset.sid === LIS.id && LIS.st; if (me) el.dataset.st = LIS.st; else delete el.dataset.st;
-    el.style.setProperty('--p', me ? p.toFixed(4) : 0); el.setAttribute('aria-pressed', me && LIS.st === 'on' ? 'true' : 'false');
-    const n = el.querySelector('.sec-n'); if (n) n.textContent = '0:' + String(Math.floor(me ? au.currentTime : 0)).padStart(2, '0');
+    (el.matches('button') ? el : el.querySelector('button')).setAttribute('aria-pressed', me && LIS.st === 'on' ? 'true' : 'false');
+    if (!SK || SK.box !== el) lisDraw(el, me ? lisPos() : 0);
   }
+  cancelAnimationFrame(lisRaf); if (LIS.st === 'on') lisRaf = requestAnimationFrame(lisRun);
+}
+let lisRaf = 0, SK = null;
+function lisRun() { if (LIS.st !== 'on') return; const el = main.querySelector('[data-st=on]'); if (el && !SK) lisDraw(el, lisPos()); lisRaf = requestAnimationFrame(lisRun); }
+/** Ir a una parte (0 a 1). Si no estaba sonando, arranca desde ahí; siempre dentro del mismo toque. */
+function lisGo(box, p) {
+  p = Math.max(0, Math.min(.97, p));
+  if (LIS.id !== box.dataset.sid) { const b = box.matches('[data-a]') ? box : box.querySelector('[data-a]'); A[b.dataset.a]({ ...b.dataset, sid: box.dataset.sid }); if (LIS.id !== box.dataset.sid) return; }
+  if (LIS.st === 'load') { LIS.want = p; return lisMark(); }
+  au.currentTime = p * (au.duration || 30);
+  if (LIS.st === 'off') { LIS.st = 'on'; au.play().catch(() => lisStop()); }
+  lisMark();
 }
 function lisStop() { if (!LIS.id) return; LIS = { id: null, st: '', n: LIS.n + 1 }; au.pause(); lisMark(); }
 function listen(id, artist, title, auto) {
@@ -75,7 +92,7 @@ function listen(id, artist, title, auto) {
   if (LIS.id === id && LIS.st === 'on') { au.pause(); LIS.st = 'off'; return lisMark(); }
   if (LIS.id === id && LIS.st === 'off') { LIS.st = 'on'; lisMark(); return au.play().catch(() => lisStop()); }
   if (LIS.id === id) return lisStop();
-  const x = SND.get(skey(artist, title)), n = LIS.n + 1, mine = () => LIS.n === n, on = () => { if (mine()) { LIS.st = 'on'; lisMark(); } };
+  const x = SND.get(skey(artist, title)), n = LIS.n + 1, mine = () => LIS.n === n, on = () => { if (!mine()) return; if (LIS.want != null) { au.currentTime = LIS.want * (au.duration || 30); LIS.want = null; } LIS.st = 'on'; lisMark(); };
   if (x?.st === 'no') { lisStop(); return tell('Deezer y Apple Music no tienen un fragmento de esta.'); }
   LIS = { id, st: 'load', n }; lisMark();
   au.src = x?.st === 'ok' ? x.url : CLOUD.sound(artist, title);
@@ -86,7 +103,6 @@ function listen(id, artist, title, auto) {
     au.src = y.url; au.play().then(on, () => { if (mine()) { lisStop(); tell('Ya quedó lista: toca ▶ otra vez.'); } });
   });
 }
-au.ontimeupdate = () => { if (LIS.st === 'on') lisMark(); };
 au.onended = () => { if (LIS.st === 'on') lisStop(); };
 
 // ---------- cambios ----------
@@ -186,7 +202,7 @@ function viewCls() {
   main.innerHTML = `<div class="hd"><h1>Clasificar</h1><span class="mute num">${q.length === 1 ? 'Falta 1' : `Faltan ${q.length.toLocaleString('es')}`}</span></div>
   <div class="cls"><div class="deck" id="deck">${q[1] ? `<div class="under" style="background:${tint(q[1].i)}"></div>` : ''}<div class="card" id="card" style="background:${tint(s.i)}">${cover(s.i) ? face(s.i) : ''}<div class="flag y el">${esc(sg[0] ? P(sg[0][0]).n : 'Elegir')}</div><div class="flag n">Saltar</div></div></div>
   <div class="ttl"><h2 class="el">${esc(s.t)}</h2><div class="mute el">${esc(s.a || 'Sin artista')}</div>${f.length ? `<div class="facts num">${f.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}</div>
-  <button type="button" class="play" data-a="play" data-sid="${esc(s.i)}" aria-label="Escuchar 30 segundos"><span class="round">${PP}</span><span class="bar"><i></i></span><span class="num sec-n">0:00</span></button>
+  <div class="play" data-sid="${esc(s.i)}"><button type="button" class="round" data-a="play" aria-label="Escuchar 30 segundos">${PP}</button><div class="seek" role="slider" tabindex="0" aria-label="Parte de la canción" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0"><span class="bar"><i></i></span></div><span class="num sec-n">0:00</span></div>
   <div class="sug">${sg[0] ? `<button class="go" data-a="cls" data-p="${esc(sg[0][0])}"><span style="min-width:0">${w(sg[0])}</span>${I('go')}</button>` : `<button class="go" data-a="pick"><span><b>Elegir playlist…</b><small>No hay una que se le parezca</small></span>${I('go')}</button>`}
   ${sg[1] ? `<div class="two">${sg.slice(1, 3).map((x) => `<button class="soft" data-a="cls" data-p="${esc(x[0])}">${w(x)}</button>`).join('')}</div>` : ''}
   <div class="two">${sg[0] ? '<button class="pl" data-a="pick">Otra playlist…</button>' : '<span></span>'}<button class="pl mute" data-a="skip">Saltar</button></div></div></div>`;
@@ -258,7 +274,7 @@ function viewPl() {
   main.innerHTML = `<button class="back" data-a="close">${I('back')}Playlists</button><div class="plh"><div class="box"><div class="vin"></div>${cv(p.i, p.n)}</div><div style="min-width:0"><h1>${esc(p.n)}</h1><div class="mute num" style="margin-top:6px;font-size:14px">${p.g ? esc(p.g) + ' · ' : ''}${plural(p.t.length, 'canción', 'canciones')}</div>${p.e ? '' : '<div class="mute" style="font-size:13px;margin-top:2px">Solo para ver: no es tuya</div>'}${canDo() ? `<button type="button" class="chip" data-a="group" data-p="${esc(p.i)}">${p.g ? 'Cambiar de grupo' : 'Poner en un grupo'}</button>` : ''}</div></div>
   <div class="scroll" id="ls">${p.t.length > 12 ? `<input class="field" id="pq" type="search" aria-label="Buscar en esta playlist" placeholder="Buscar canción o artista" value="${esc(UI.q)}" style="margin-bottom:6px">` : ''}<div id="rows"></div></div>`;
   const box = $('rows'), v = look(); let list = [], n = 0;
-  const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><button type="button" class="tx" data-a="play" data-i="${i}" data-sid="${esc(i + ':' + s[0])}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small><span class="bar"><i></i></span></span></button><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
+  const more = (k) => { const a = []; for (; n < list.length && a.length < k; n++) { const i = list[n], s = v.songs[p.t[i]]; a.push(`<div class="row ${s[S.has] ? '' : 'no'}"><button type="button" class="tx" data-a="play" data-i="${i}" data-sid="${esc(i + ':' + s[0])}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])}${s[S.has] ? '' : ' · falta descargarla'}</small><span class="seek"><span class="bar"><i></i></span></span></span></button><div class="nu num">${s[S.b] || ''}<br>${esc(s[S.k])}</div>${p.e ? `<button class="dots" data-a="song" data-i="${i}" aria-label="Opciones de ${esc(s[S.t])}">${I('dots')}</button>` : ''}</div>`); } box.insertAdjacentHTML('beforeend', a.join('')); };
   const fill = (k = 60) => { const q = norm(UI.q); list = []; p.t.forEach((x, i) => { if (!q || norm(v.songs[x][S.t] + ' ' + v.songs[x][S.a]).includes(q)) list.push(i); }); n = 0; box.innerHTML = list.length ? '' : `<p class="mute" style="padding:24px 0;text-align:center">${q ? 'Ninguna canción coincide.' : 'No tiene canciones.'}</p>`; more(k); };
   fill(Math.max(60, UI.shown)); UI.shown = 0;
   $('ls').onscroll = (e) => { const t = e.target; if (t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(80); UI.n = n; };
@@ -295,7 +311,7 @@ function viewTodo() {
     const more = () => { box.insertAdjacentHTML('beforeend', ds.slice(n, n + 15).map(card).join('')); n += 15; };
     if (ds.length) { box.innerHTML = '<p class="mute" style="font-size:14px;margin:0 0 12px">Las otras copias van a la carpeta _duplicados. Nunca se borran y puedes deshacerlo en el Historial.</p>'; more(); $('ls').onscroll = (e) => { const t = e.target; if (n < ds.length && t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(); }; } else box.innerHTML = none('No hay repetidas', 'BrainOrder las busca una vez al día en el computador.');
   } else if (UI.todo === 'miss') {
-    const more = () => { box.insertAdjacentHTML('beforeend', miss.slice(n, n + 60).map(({ x, s, n: pn }) => `<div class="row"><button type="button" class="tx" data-a="playx" data-x="${x}" data-sid="m${x}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])} · ${esc(pn[0])}${pn.length > 1 ? ` y ${pn.length - 1} más` : ''}</small><span class="bar"><i></i></span></span></button><button class="dots" data-a="get" data-x="${x}" aria-label="Conseguir ${esc(s[S.t])}">${I('dots')}</button></div>`).join('')); n += 60; };
+    const more = () => { box.insertAdjacentHTML('beforeend', miss.slice(n, n + 60).map(({ x, s, n: pn }) => `<div class="row"><button type="button" class="tx" data-a="playx" data-x="${x}" data-sid="m${x}" aria-label="Escuchar ${esc(s[S.t])}"><span class="mini">${PP}</span><span class="in"><b class="el">${esc(s[S.t])}</b><small class="el">${esc(s[S.a])} · ${esc(pn[0])}${pn.length > 1 ? ` y ${pn.length - 1} más` : ''}</small><span class="seek"><span class="bar"><i></i></span></span></span></button><button class="dots" data-a="get" data-x="${x}" aria-label="Conseguir ${esc(s[S.t])}">${I('dots')}</button></div>`).join('')); n += 60; };
     if (miss.length) { more(); $('ls').onscroll = (e) => { const t = e.target; if (n < miss.length && t.scrollHeight - t.scrollTop - t.clientHeight < 900) more(); }; } else box.innerHTML = none('No falta nada', 'Tienes todas las canciones de tus playlists.');
   } else box.innerHTML = news.length ? news.map((p) => `<button type="button" class="row" data-a="see" data-p="${esc(p.i)}"><span class="mcv">${cv(p.i, '')}</span><span class="tx" style="display:block"><b class="el">${esc(p.n)}</b><small>${plural(p.t.length, 'canción', 'canciones')}${p.m ? ` · <span class="miss">${p.m === 1 ? 'falta' : 'faltan'} ${p.m.toLocaleString('es')}</span>` : ''}</small></span>${I('go')}</button>`).join('') : none('Ninguna playlist nueva', 'Cuando crees una en Spotify y BrainOrder la lea, aparece aquí.');
 }
@@ -350,10 +366,21 @@ const A = {
   act: (d) => { const f = acts[+d.i][1]; shut(); f(); },
   forget: () => { const n = OPS.filter((o) => !o.del && o.s === 'local').length; sheet('¿Desvincular este celular?', [[n ? `Desvincular y perder ${plural(n, 'cambio sin enviar', 'cambios sin enviar')}` : 'Desvincular', forget, 'bad'], ['Cancelar', () => {}]]); },
 };
+// arrastrar la barra: suena desde donde la sueltas
+let noClick = 0;
+document.addEventListener('pointerdown', (e) => {
+  const k = e.target.closest('.seek'); if (!k || e.button) return;
+  const box = k.closest('[data-sid]'), bar = k.querySelector('.bar'), at = (x) => { const q = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - q.left) / q.width)); };
+  SK = { id: box.dataset.sid, box, k, at, p: at(e.clientX) }; k.classList.add('drag'); try { k.setPointerCapture(e.pointerId); } catch (x) { /* el dedo ya se levantó */ } lisDraw(box, SK.p);
+});
+document.addEventListener('pointermove', (e) => { if (SK) { SK.p = SK.at(e.clientX); lisDraw(SK.box, SK.p); } });
+const seekEnd = (e) => { if (!SK) return; const { box, k, p } = SK; SK = null; k.classList.remove('drag'); noClick = e.timeStamp; if (e.type === 'pointerup' && box.isConnected) lisGo(box, p); else lisMark(); };
+document.addEventListener('pointerup', seekEnd); document.addEventListener('pointercancel', seekEnd);
+document.addEventListener('keydown', (e) => { const k = e.target.closest?.('[role=slider]'), d = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[e.key]; if (k && d) { e.preventDefault(); const b = k.closest('[data-sid]'); lisGo(b, (b.dataset.sid === LIS.id ? lisPos() : 0) + d / (au.duration || 30)); } });
 // en las listas, la búsqueda empieza apenas apoyas el dedo (2 bytes: la canción baja al tocar)
 const songOf = (d) => look().songs[d.a === 'playx' ? +d.x : P(UI.open)?.t[+d.i]];
 document.addEventListener('pointerdown', (e) => { const b = e.target.closest('.row [data-a=play],.row [data-a=playx]'), s = b && songOf(b.dataset); if (s && CLOUD && !SND.has(skey(s[S.a], s[S.t]))) fetch(CLOUD.sound(s[S.a], s[S.t]), { headers: { range: 'bytes=0-1' } }).catch(() => {}); }, { passive: true });
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset); });
+document.addEventListener('click', (e) => { if (e.target.closest('.seek') || e.timeStamp - noClick < 60) return; const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset); });
 async function forget() { await guarda.clear(); KEY = CLOUD = CAT = null; OPS = []; HIST = []; META = {}; COV = {}; SPBACK = []; await SP.load(); V = null; history.replaceState(null, '', '/'); paint(); }
 async function link(k) {
   if (KEY && KEY !== k) await guarda.clear().then(() => { CAT = null; OPS = []; HIST = []; META = {}; COV = {}; V = null; });
